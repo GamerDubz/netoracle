@@ -247,7 +247,7 @@ class Kernel:
             out = sh(tool + '-save', ns=FW)
         # Behind every other chain: what comes here is accepted. Each packet of a round has its own length.
         watch = 'table inet watch {\n' + ''.join(f'set s{n} {{ typeof {ip} length; flags dynamic; size 65535; }}\n' for n, ip in ((4, 'ip'), (6, 'ip6')))
-        sh('nft', '-f', '-', text=watch + 'chain c { type filter hook input priority 1000; policy accept; add @s4 { ip length }\n add @s6 { ip6 length }\n } }', ns=FW)
+        sh('nft', '-f', '-', text=watch + 'chain c { type filter hook input priority 1000; policy accept; add @s4 { ip length }\n add @s6 { ip6 length }\n }\n}\n', ns=FW)
         sh('conntrack', '-F', ns=FW)
         return out
 

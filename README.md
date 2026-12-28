@@ -20,8 +20,8 @@ from every address and port. One small program, no Docker, no SMT solver, nothin
 
 ## Install
 
-Download the program for Windows, Linux or macOS from the [releases](https://github.com/GamerDubz/netoracle/releases), unpack it and run it.
-Or install it from [crates.io](https://crates.io/crates/netoracle) with Rust 1.90 or newer:
+Download the program for Windows or Linux from the [releases](https://github.com/GamerDubz/netoracle/releases), unpack it and run it.
+Or install it, also on a Mac, from [crates.io](https://crates.io/crates/netoracle) with Rust 1.90 or newer:
 
 ```
 cargo install netoracle
