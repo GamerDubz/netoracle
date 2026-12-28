@@ -96,16 +96,17 @@ class Iptables:
 
 def nft(r):
     def rule(chain, targets):
+        # One rule is about one family: Linux does not take a rule that says both.
         o, v = [], r.randint(0, 1)
         ip, no = ['ip', 'ip6'][v], lambda: r.choice(['', '', '!= '])
         if r.random() < .4: o.append(f'{ip} saddr {no()}{r.choice(NETS[v])}')
-        elif r.random() < .2: o.append(f'ip saddr {no()}@inside')
-        if r.random() < .3: o.append(f'{ip} daddr {no()}{{ {", ".join(r.sample(NETS[v][3:7], 2))} }}' if r.random() < .3 else f'{ip} daddr {no()}{r.choice(NETS[v])}')
+        elif not v and r.random() < .3: o.append(f'ip saddr {no()}@inside')
+        if r.random() < .3: o.append(f'{ip} daddr {no()}{{ {", ".join(r.sample(NETS[v][3:6], 2))} }}' if r.random() < .3 else f'{ip} daddr {no()}{r.choice(NETS[v])}')
         if r.random() < .2: o.append(f'iifname {no()}"{r.choice(list(IFS))}"')
         if chain == 'forward' and r.random() < .2: o.append(f'oifname {r.choice(list(IFS))}')
         a, b = sorted(r.sample(PORTS, 2))
         o.append(r.choice(['', '', f'tcp dport {no()}{a}', f'udp dport {a}-{b}', f'tcp dport {{ {a}, {b} }}', f'udp dport @open', f'meta l4proto {{ tcp, udp }} th dport {a}',
-                           f'meta l4proto {r.choice(["tcp", "udp"])}', 'icmp type echo-request', 'icmpv6 type echo-request', 'udp sport 1024-40000']))
+                           f'meta l4proto {r.choice(["tcp", "udp"])}', ['icmp', 'icmpv6'][v] + ' type echo-request', 'udp sport 1024-40000']))
         if r.random() < .2: o.append('ct state ' + r.choice(['new', 'established,related', 'invalid', '{ established, new }']))
         if r.random() < .1: o.append('fib daddr type local')
         t = r.choice(targets)
