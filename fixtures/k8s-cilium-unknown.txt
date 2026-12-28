@@ -1,0 +1,62 @@
+What cannot be known from the files is neither reachable nor blocked: a DNS name, and what a proxy asks of HTTP.
+An empty rule allows nothing, but closes the pod. A policy with enableDefaultDeny off opens without closing.
+-- p.yaml --
+{ apiVersion: v1, kind: Pod, metadata: { name: web, namespace: a, labels: { app: web } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: api, namespace: a, labels: { app: api } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: shut, namespace: a, labels: { app: shut } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: soft, namespace: a, labels: { app: soft } } }
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: web, namespace: a }
+spec:
+  endpointSelector: { matchLabels: { app: web } }
+  egress:
+  - toEndpoints: [ {} ]
+  - toFQDNs: [ { matchName: api.example.com } ]
+    toPorts: [ { ports: [ { port: "443", protocol: TCP } ] } ]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: api, namespace: a }
+spec:
+  endpointSelector: { matchLabels: { app: api } }
+  ingress:
+  - fromEndpoints: [ {} ]
+    toPorts:
+    - ports: [ { port: "80", protocol: TCP } ]
+      rules: { http: [ { method: GET, path: "/public" } ] }
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: shut, namespace: a }
+spec:
+  endpointSelector: { matchLabels: { app: shut } }
+  ingress: [ {} ]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata: { name: soft }
+spec:
+  endpointSelector: { matchLabels: { app: soft } }
+  enableDefaultDeny: { ingress: false }
+  ingress: [ { fromEntities: [ world ] } ]
+-- a.net --
+assert a/web -> internet tcp/443 reachable
+assert a/web -> internet tcp/443 blocked
+assert a/web -> internet tcp/80 blocked
+assert a/web -> a/api tcp/80 blocked
+assert a/web -> a/api tcp/81 blocked
+assert a/web -> a/shut blocked
+assert a/web -> a/soft tcp/80 reachable
+-- want --
+unknown: api.example.com
+unknown: api.example.com
+pass
+unknown: http rules
+pass
+pass
+pass

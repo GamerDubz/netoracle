@@ -1,6 +1,6 @@
 ---
 name: netoracle
-description: Verify firewall, routing, Kubernetes NetworkPolicy and Terraform security group changes for every possible packet before applying them. Use before editing or applying iptables, nftables, NetworkPolicy, AWS security group, OSPF, BGP or NAT configuration, or when asked what can reach what.
+description: Verify firewall, routing, Kubernetes, Cilium and Calico network policy and Terraform security group changes for every possible packet before applying them. Use before editing or applying iptables, nftables, NetworkPolicy, AWS security group, OSPF, BGP or NAT configuration, or when asked what can reach what.
 ---
 
 # netoracle
@@ -23,6 +23,8 @@ With MCP, send a configuration once. `verify` gives it an `id` such as `@1`, whi
 - `verify {config: "@1", packets: "tcp SRC DST PORT\n..."}` follows packets hop by hop, one per line.
 
 - `eval --strict --json FILE...` checks one state. Each failed assertion has a `packet` that proves it, a `rule` with its line, and a `fix`.
+- An assertion with `unknown` is neither proved nor refuted: it depends on the condition named there, such as a DNS name. Say so to the user; do not call it safe.
+- In GitHub Actions `eval --strict --format github FILE...` puts what is wrong on the lines of the pull request.
 - `trace FILE... --packet "tcp SRC DST PORT"` shows one packet hop by hop, and `--packet @FILE` a list of them.
 - `render FILE... -o net.png` draws it for the user: green allowed, red exposed, amber blocked.
 - Do not weaken or delete an assertion to make a check pass. Ask the user when an assertion and the task contradict each other.

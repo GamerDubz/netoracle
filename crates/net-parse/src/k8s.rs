@@ -3,46 +3,53 @@
 //! Every workload becomes one host with one address; its replicas would behave alike. A made-up router stands for the
 //! cluster network, and services of type LoadBalancer or NodePort are published on it to the outside.
 
+use crate::cluster::{Cluster, PLAIN, POLICIES, Part, Stage, labels_of};
 use crate::yaml::{self, Kind as Y, Node as Yaml};
 use crate::{ParseError, err};
 use net_core::*;
 use std::net::{IpAddr, Ipv4Addr};
 
-type Labels = Vec<(String, String)>;
+pub type Labels = Vec<(String, String)>;
 
-struct Pod {
-    ns: String,
+pub struct Pod {
+    pub ns: String,
     name: String,
-    labels: Labels,
-    ports: Vec<(String, u16)>,
-    ip: IpAddr,
+    pub labels: Labels,
+    pub ports: Vec<(String, u16)>,
+    pub ip: IpAddr,
+    /// The labels of its namespace.
+    pub space: Labels,
+    /// Its own labels, and those that Cilium and Calico add for the namespace.
+    pub all: Labels,
 }
 
-struct Doc<'a> {
-    file: &'a str,
-    y: Yaml,
+pub struct Doc<'a> {
+    pub file: &'a str,
+    pub y: Yaml,
 }
 
-fn labels(y: &Yaml) -> Labels {
+pub fn labels(y: &Yaml) -> Labels {
     y.map().iter().map(|(k, v)| (k.clone(), v.str().unwrap_or("").to_string())).collect()
 }
 
-/// Does a label selector match? An empty one matches everything.
-fn selects(sel: &Yaml, labels: &Labels) -> bool {
-    let get = |k: &str| labels.iter().find(|l| l.0 == k).map(|l| l.1.as_str());
-    sel.get("matchLabels").map().iter().all(|(k, v)| get(k) == v.str())
-        && sel.get("matchExpressions").list().iter().all(|e| {
-            let v = get(e.get("key").str().unwrap_or(""));
-            let within = v.is_some_and(|v| e.get("values").list().iter().any(|x| x.str() == Some(v)));
-            match e.get("operator").str().unwrap_or("") {
-                "In" => within,
-                "NotIn" => !within,
-                "Exists" => v.is_some(),
-                "DoesNotExist" => v.is_none(),
-                _ => false,
-            }
-        })
+pub fn label<'a>(l: &'a Labels, k: &str) -> Option<&'a str> {
+    l.iter().find(|l| l.0 == k).map(|l| l.1.as_str())
 }
+
+/// Does a label selector match? An empty one matches everything.
+fn selects(sel: &Yaml, l: &Labels) -> bool {
+    labels_of(sel).fits(l)
+}
+
+pub fn meta(y: &Yaml) -> (String, String) {
+    let m = y.get("metadata");
+    (m.get("namespace").str().unwrap_or("default").to_string(), m.get("name").str().unwrap_or("unnamed").to_string())
+}
+
+/// The list of rules in a policy, the key of their peers, and the policy type.
+pub const SIDES: [(&str, &str, &str); 2] = [("ingress", "from", "Ingress"), ("egress", "to", "Egress")];
+/// The address of the cluster in the network of the pods.
+pub const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 244, 0, 1);
 
 pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseError>> {
     let mut docs: Vec<Doc> = vec![];
@@ -66,10 +73,6 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
         return Err(errors);
     }
     let kind = |d: &Doc| d.y.get("kind").str().unwrap_or("").to_string();
-    let meta = |y: &Yaml| {
-        let m = y.get("metadata");
-        (m.get("namespace").str().unwrap_or("default").to_string(), m.get("name").str().unwrap_or("unnamed").to_string())
-    };
     let mut spaces: Vec<(String, Labels)> = vec![];
     for d in docs.iter().filter(|d| kind(d) == "Namespace") {
         spaces.push((meta(&d.y).1, labels(d.y.at(&["metadata", "labels"]))));
@@ -95,24 +98,45 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
                 Some((p.get("name").str().unwrap_or("").to_string(), p.get("containerPort").str()?.parse().ok()?))
             });
         let ip = d.y.at(&["status", "podIP"]).str().and_then(|s| s.parse().ok()).unwrap_or_else(&mut new_ip);
-        pods.push(Pod { ns, name, labels: labels(spec.at(&["metadata", "labels"])), ports: ports.collect(), ip });
+        pods.push(Pod {
+            ns,
+            name,
+            labels: labels(spec.at(&["metadata", "labels"])),
+            ports: ports.collect(),
+            ip,
+            space: vec![],
+            all: vec![],
+        });
     }
-    let policies: Vec<&Doc> = docs.iter().filter(|d| kind(d) == "NetworkPolicy").collect();
+    let policies: Vec<&Doc> = docs
+        .iter()
+        .filter(|d| kind(d) == "NetworkPolicy" && !d.y.get("apiVersion").str().unwrap_or("").contains("projectcalico"))
+        .collect();
+    let more = Cluster::read(&docs, &mut net.notes, &mut errors);
     if pods.is_empty() {
         // Policies alone: put a stand-in where each selector points, so that there is something to ask about.
+        let mut put = |ns: &str, l: Labels| {
+            let there = |p: &Pod| p.ns == ns && l.iter().all(|(k, v)| label(&p.labels, k) == Some(v));
+            if !pods.iter().any(there) {
+                let mut name = l.first().map_or("pod", |l| &l.1).to_string();
+                while pods.iter().any(|p| p.ns == ns && p.name == name) {
+                    name.push('_');
+                }
+                let ip = new_ip();
+                pods.push(Pod { ns: ns.into(), name, labels: l, ports: vec![], ip, space: vec![], all: vec![] });
+            }
+        };
         let mut add = |ns: &str, sel: &Yaml| {
             let l = labels(sel.get("matchLabels"));
-            if let Some((_, v)) = l.first()
-                && !pods.iter().any(|p| p.ns == ns && selects(sel, &p.labels))
-            {
-                pods.push(Pod { ns: ns.into(), name: v.clone(), labels: l.clone(), ports: vec![], ip: new_ip() });
+            if !l.is_empty() {
+                put(ns, l);
             }
         };
         for d in &policies {
             let (ns, _) = meta(&d.y);
             let spec = d.y.get("spec");
             add(&ns, spec.get("podSelector"));
-            for (list, side) in [("ingress", "from"), ("egress", "to")] {
+            for (list, side, _) in SIDES {
                 for p in spec.get(list).list().iter().flat_map(|r| r.get(side).list()) {
                     let other = p.at(&["namespaceSelector", "matchLabels", "kubernetes.io/metadata.name"]).str();
                     if p.has("podSelector") && (other.is_some() || !p.has("namespaceSelector")) {
@@ -120,6 +144,12 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
                     }
                 }
             }
+        }
+        // The ones with labels first: they also stand for "some pod" of their namespace.
+        let mut l = more.stand_ins();
+        l.sort_by_key(|x| x.1.is_empty());
+        for (ns, l) in l {
+            put(&ns, l);
         }
     }
     for p in &pods {
@@ -130,10 +160,22 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
     for (n, l) in &mut spaces {
         l.push(("kubernetes.io/metadata.name".into(), n.clone()));
     }
-    let space = |ns: &str| spaces.iter().find(|s| s.0 == ns).map(|s| s.1.clone()).unwrap_or_default();
+    for p in &mut pods {
+        p.space = spaces.iter().find(|s| s.0 == p.ns).map(|s| s.1.clone()).unwrap_or_default();
+        p.space.push(("projectcalico.org/name".into(), p.ns.clone()));
+        p.all = p.labels.clone();
+        for k in ["io.kubernetes.pod.namespace", "projectcalico.org/namespace"] {
+            p.all.push((k.into(), p.ns.clone()));
+        }
+        p.all.push(("projectcalico.org/orchestrator".into(), "k8s".into()));
+        for (k, v) in &p.space {
+            p.all.push((format!("io.cilium.k8s.namespace.labels.{k}"), v.clone()));
+            p.all.push((format!("pcns.{k}"), v.clone()));
+        }
+    }
 
     let addr = |ip: IpAddr, len: u8| IpNet::new(ip, len).map_err(|_| vec![err("", 0, "bad address")]);
-    let gw = Ipv4Addr::new(10, 244, 0, 1);
+    let gw = GATEWAY;
     let mut cluster = Node::new("cluster", Kind::Router);
     cluster.synthetic = true;
     // The outside only gets in through published services.
@@ -236,8 +278,8 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
     }
 
     for (i, p) in pods.iter().enumerate() {
-        for (list, side, dir) in [("ingress", "from", "Ingress"), ("egress", "to", "Egress")] {
-            let mut chain: Option<Chain> = None;
+        for (list, side, dir) in SIDES {
+            let mut stages = more.stages(p, &pods, dir, &mut errors);
             for d in &policies {
                 let (ns, name) = meta(&d.y);
                 let spec = d.y.get("spec");
@@ -253,17 +295,7 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
                 if !applies {
                     continue;
                 }
-                let c = chain.get_or_insert_with(|| Chain {
-                    name: format!("{list} policies"),
-                    scope: format!("{}/{}", p.ns, p.name),
-                    rules: vec![],
-                    policy: Some(Action::Drop),
-                    stateful: true,
-                    additive: true,
-                    v6: None,
-                    file: d.file.into(),
-                    line: 0,
-                });
+                let mut rules = vec![];
                 for (k, r) in spec.get(list).list().iter().enumerate() {
                     let mut ports: Vec<(Vec<Cond>, String)> = vec![];
                     for q in r.get("ports").list() {
@@ -311,7 +343,7 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
                             .iter()
                             .filter(|x| {
                                 if q.has("namespaceSelector") {
-                                    selects(q.get("namespaceSelector"), &space(&x.ns))
+                                    selects(q.get("namespaceSelector"), &x.space)
                                 } else {
                                     x.ns == ns
                                 }
@@ -338,7 +370,7 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
                     }
                     for (a, line, id) in &peers {
                         for (b, text) in &ports {
-                            c.rules.push(Rule {
+                            rules.push(Rule {
                                 id: id.clone(),
                                 line: *line,
                                 text: format!("{id} {text}").trim().into(),
@@ -348,13 +380,52 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
                         }
                     }
                 }
+                let part = Part { order: PLAIN, name: String::new(), rules, closes: true, file: d.file.into() };
+                match stages.iter_mut().find(|s| s.order == POLICIES) {
+                    Some(s) => s.parts.push(part),
+                    None => {
+                        stages.push(Stage { order: POLICIES, name: "policies".into(), open: false, parts: vec![part] });
+                    }
+                }
             }
-            if let Some(c) = chain {
+            if stages.is_empty() {
+                continue;
+            }
+            let scope = format!("{}/{}", p.ns, p.name);
+            let id = if stages.len() == 1 && stages[0].order == POLICIES {
+                net.chains.push(chain(stages.remove(0), list, &scope));
+                net.chains.len() - 1
+            } else {
+                // One chain asks the stages in turn. What none of them decides is allowed.
+                stages.sort_by(|a, b| a.order.total_cmp(&b.order).then(a.name.cmp(&b.name)));
+                let mut main = Stage { order: 0.0, name: "policy".into(), open: true, parts: vec![] };
+                let mut rules = vec![];
+                for s in stages {
+                    let c = chain(s, list, &scope);
+                    rules.push(Rule {
+                        id: format!("{scope} {}", c.name),
+                        line: 0,
+                        text: c.name.clone(),
+                        conds: vec![],
+                        action: Action::Jump(c.name.clone()),
+                    });
+                    net.chains.push(c);
+                }
+                main.parts.push(Part { order: 0.0, name: String::new(), rules, closes: false, file: String::new() });
+                let mut c = chain(main, list, &scope);
+                c.policy = Some(Action::Accept);
                 net.chains.push(c);
-                let id = net.chains.len() - 1;
-                let f = &mut net.nodes[first_node + i].ifaces[0];
-                if dir == "Ingress" { &mut f.acl_in } else { &mut f.acl_out }.push(id);
-            }
+                net.chains.len() - 1
+            };
+            let f = &mut net.nodes[first_node + i].ifaces[0];
+            if dir == "Ingress" { &mut f.acl_in } else { &mut f.acl_out }.push(id);
+        }
+    }
+    for q in &more.policies {
+        if !pods.iter().any(|p| more.selects(q, p)) {
+            let (file, line) = q.place();
+            let m = format!("the policy {} selects no pod, so it protects nothing", q.title());
+            net.notes.push(Finding::new("no-pods", Level::Warning, m).at(file, line).fix("correct the labels or the namespace"));
         }
     }
     for d in &policies {
@@ -411,4 +482,30 @@ pub fn parse(net: &mut Network, files: &[(&str, &str)]) -> Result<(), Vec<ParseE
         net.nodes.push(c);
     }
     if errors.is_empty() { Ok(()) } else { Err(errors) }
+}
+
+/// A stage as a chain of rules. What no rule takes is refused if a policy closes the stage, and goes on otherwise.
+fn chain(mut s: Stage, list: &str, scope: &str) -> Chain {
+    s.parts.sort_by(|a, b| a.order.total_cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
+    let closed = !s.open && s.parts.iter().any(|p| p.closes);
+    let name = format!("{list} {}", s.name);
+    let file = s.parts.first().map(|p| p.file.clone()).unwrap_or_default();
+    let mut rules: Vec<Rule> = s.parts.into_iter().flat_map(|p| p.rules).collect();
+    // What a rule passes on must not meet the refusal at the end, so there it is a rule itself.
+    let passes = closed && rules.iter().any(|r| r.action == Action::Return);
+    if passes {
+        let id = format!("{scope}/{name} default deny");
+        rules.push(Rule { text: id.clone(), id, line: 0, conds: vec![], action: Action::Drop });
+    }
+    Chain {
+        name,
+        scope: scope.into(),
+        policy: (closed && !passes).then_some(Action::Drop),
+        stateful: true,
+        additive: true,
+        v6: None,
+        file,
+        line: 0,
+        rules,
+    }
 }

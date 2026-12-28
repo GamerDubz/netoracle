@@ -13,7 +13,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "verify",
-        about: "Prove or refute the assertions in a network configuration, and find shadowed rules, exposures, loops and black holes. Reads net-pipe, iptables-save, nftables, Kubernetes YAML and terraform show -json.",
+        about: "Prove or refute the assertions in a network configuration, and find shadowed rules, exposures, loops and black holes. Reads net-pipe, iptables-save, nftables, Kubernetes, Cilium and Calico YAML and terraform show -json.",
         args: &[
             ("config", "Configuration text, or file paths separated by commas, or the id of an earlier result, such as @1", true),
             (

@@ -1,0 +1,45 @@
+`selector: !has(x)` means pods without that label, `notSelector: has(x)` also everything that is no pod. A network set gives addresses a name.
+One policy selects nothing.
+-- p.yaml --
+{ apiVersion: v1, kind: Pod, metadata: { name: web, namespace: a, labels: { app: web } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: db, namespace: a, labels: { app: db } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: web, namespace: b, labels: { app: web } } }
+---
+apiVersion: projectcalico.org/v3
+kind: GlobalNetworkSet
+metadata: { name: partners, labels: { role: partner } }
+spec: { nets: [ 198.51.100.0/24 ] }
+---
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata: { name: web, namespace: a }
+spec:
+  selector: app == 'web'
+  types: [ Egress ]
+  egress:
+  - action: Allow
+    destination: { selector: "role == 'partner'", namespaceSelector: global() }
+  - action: Allow
+    destination: { selector: "!has(role)" }
+---
+apiVersion: projectcalico.org/v3
+kind: GlobalNetworkPolicy
+metadata: { name: nobody }
+spec:
+  selector: app == 'wbe' #@N
+  egress: [ { action: Deny } ]
+-- a.net --
+assert a/web -> 198.51.100.9 tcp/443 reachable
+assert a/web -> 192.0.2.9 tcp/443 blocked
+assert a/web -> a/db tcp/80 reachable
+assert a/web -> b/web blocked
+assert b/web -> 192.0.2.9 tcp/443 reachable
+-- want --
+pass
+pass
+pass
+pass
+pass
+finding: no-pods @N

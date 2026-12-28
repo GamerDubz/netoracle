@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod aws;
+mod cluster;
 mod iptables;
 mod k8s;
 mod netpipe;
@@ -45,8 +46,10 @@ pub enum Format {
 /// Tells the format from the text; the file name is not needed.
 pub fn detect(text: &str) -> Format {
     let t = text.trim_start_matches('\u{feff}').trim_start();
-    if t.starts_with('{') {
-        let kube = t.contains("\"apiVersion\"") && !t.contains("\"terraform_version\"");
+    if let Some(rest) = t.strip_prefix('{') {
+        // YAML can begin like this too, but without quotes around its keys.
+        let bare = rest.trim_start().starts_with(|c: char| c.is_alphabetic());
+        let kube = bare || t.contains("\"apiVersion\"") && !t.contains("\"terraform_version\"");
         return if kube { Format::Kubernetes } else { Format::Terraform };
     }
     let lines = || t.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));

@@ -1,6 +1,6 @@
 {
   "name": "netoracle",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Checks firewall, routing, Kubernetes and Terraform network configurations for every possible packet",
   "type": "module",
   "bin": { "netoracle": "cli.mjs" },

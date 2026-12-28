@@ -16,6 +16,9 @@ pub struct Options {
 pub struct Check {
     pub assert: String,
     pub pass: bool,
+    /// The condition on which it depends, when the model cannot tell whether that is met. Such an assertion does not pass.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<String>,
     pub expect: Expect,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub file: String,
@@ -43,8 +46,15 @@ pub struct Report {
     pub ok: bool,
     pub passed: usize,
     pub failed: usize,
+    /// How many of those that failed may hold after all.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub unknown: usize,
     pub asserts: Vec<Check>,
     pub findings: Vec<Finding>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 const DATA: &[(u16, &str)] = &[
@@ -83,8 +93,9 @@ pub fn check(net: &Network, opt: Options) -> Report {
         findings.extend(e.routes.findings.iter().cloned());
         findings.extend(addresses(net, &e.segs));
         findings.extend(route::trace_all(net, &e.segs, &e.of, &e.routes));
-        findings.extend(rules(&mut e));
-        findings.extend(exposure(&mut e, &wanted));
+        let world = World::new(&mut e);
+        findings.extend(rules(&mut e, &world));
+        findings.extend(exposure(&mut e, &world, &wanted));
     }
     findings.sort_by(|a, b| (a.level, &a.file, a.line, a.code).cmp(&(b.level, &b.file, b.line, b.code)));
     let failed = asserts.iter().filter(|c| !c.pass).count();
@@ -92,6 +103,7 @@ pub fn check(net: &Network, opt: Options) -> Report {
         ok: failed == 0 && findings.iter().all(|f| f.level != Level::Error),
         passed: asserts.len() - failed,
         failed,
+        unknown: asserts.iter().filter(|c| c.unknown.is_some()).count(),
         asserts,
         findings,
     }
@@ -157,6 +169,7 @@ fn sources(e: &mut Engine, p: &Endpoint) -> Vec<(Start, Set)> {
 
 struct Verdict {
     pass: bool,
+    unknown: Option<String>,
     reason: String,
     fix: String,
     /// The packet to show, and where it starts.
@@ -191,6 +204,7 @@ fn assertion(e: &mut Engine, a: &Assertion) -> Check {
     Check {
         assert: a.text.clone(),
         pass: v.pass,
+        unknown: v.unknown,
         expect: a.expect,
         file: a.file.clone(),
         line: a.line,
@@ -217,10 +231,53 @@ fn rule_ref(e: &Engine, f: &Fate) -> Option<RuleRef> {
     Some(RuleRef { rule, line })
 }
 
+/// Whether the model has conditions that it cannot judge at all.
+fn guesses(net: &Network) -> bool {
+    net.chains.iter().flat_map(|c| &c.rules).flat_map(|r| &r.conds).any(|c| matches!(c, Cond::Unknown(_)))
+}
+
+/// What the way of one packet depends on, if that cannot be known: the condition of a rule that it met, when it gets
+/// there or not depending on it.
+fn depends(e: &mut Engine, s: Start, p: &Packet) -> Option<String> {
+    if !guesses(e.net) {
+        return None;
+    }
+    let ends = e.explain(s, p);
+    if ends.iter().all(|x| x.fate.delivered()) || !ends.iter().any(|x| x.fate.delivered()) {
+        return None;
+    }
+    let ids = ends.iter().flat_map(|x| {
+        let last = if let Fate::Denied(_, id) = x.fate { Some(id) } else { None };
+        last.into_iter().chain(x.flow.hops.iter().flat_map(|h| h.rules.iter().copied()))
+    });
+    let mut l: Vec<String> = vec![];
+    for id in ids {
+        let Some(r) = id.rule.map(|r| &e.net.chains[id.chain].rules[r]).filter(|r| r.action != Action::Continue) else {
+            continue;
+        };
+        for c in &r.conds {
+            if let Cond::Unknown(t) = c
+                && !l.contains(t)
+            {
+                l.push(t.clone());
+            }
+        }
+    }
+    (!l.is_empty()).then(|| l.join(", "))
+}
+
 fn judge(e: &mut Engine, a: &Assertion) -> Verdict {
     let svc = service(e, &a.services);
     let from = sources(e, &a.src);
-    let fail = |reason: String, fix: &str| Verdict { pass: false, reason, fix: fix.into(), show: None, rule: None, path: None };
+    let fail = |reason: String, fix: &str| Verdict {
+        pass: false,
+        unknown: None,
+        reason,
+        fix: fix.into(),
+        show: None,
+        rule: None,
+        path: None,
+    };
     if from.is_empty() {
         return fail(
             "the source address is not in any subnet of this network, and there is no cloud node it could come from".into(),
@@ -256,9 +313,18 @@ fn judge(e: &mut Engine, a: &Assertion) -> Verdict {
 
 fn blocked(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc: Set) -> Verdict {
     let mut reason = None;
+    let mut maybe = None;
+    let guesses = guesses(e.net);
     for &(s, src) in from {
         // Any destination address counts: a translation may lead to the target from somewhere else.
-        for x in e.send(s, src) {
+        let ends = e.send(s, src);
+        // Packets that may also be stopped. The ones that surely arrive are the better proof.
+        let lost = if guesses {
+            union(e, ends.iter().filter(|x| !x.fate.delivered()).map(|x| x.flow.orig).collect::<Vec<_>>())
+        } else {
+            e.sp.none()
+        };
+        for x in ends {
             if !x.fate.delivered() {
                 // Remember what stopped the direct packets, to say why the assertion holds.
                 let t = e.sp.and(x.flow.orig, dst);
@@ -290,7 +356,13 @@ fn blocked(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc: 
             let o2 = narrow_back(e, &x, hit);
             let o2 = e.sp.and(o2, svc);
             let bad = e.sp.or(o1, o2);
+            let sure = e.sp.minus(bad, lost);
+            let bad = if e.sp.is_none(sure) { bad } else { sure };
             if let Some(p) = e.sp.pick(bad) {
+                let unknown = depends(e, s, &p);
+                if unknown.is_some() && maybe.is_some() {
+                    continue;
+                }
                 let (blocks, _) = e.sp.blocks(bad, 1);
                 let what = blocks.first().map(|b| b.service()).unwrap_or_default();
                 let to = blocks.first().map(|b| b.dst_text()).unwrap_or_default();
@@ -302,9 +374,14 @@ fn blocked(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc: 
                     Some(r) => format!(", let through by {}", r.rule),
                     None => ", and no filter is on the way".into(),
                 };
-                return Verdict {
+                let (can, on) = match &unknown {
+                    Some(u) => ("may be able to", format!(", depending on `{u}`")),
+                    None => ("can", String::new()),
+                };
+                let v = Verdict {
                     pass: false,
-                    reason: format!("{} can send {what} to {to}: {}{by}", e.start_name(s), e.fate_text(&x.fate)),
+                    reason: format!("{} {can} send {what} to {to}: {}{by}{on}", e.start_name(s), e.fate_text(&x.fate)),
+                    unknown,
                     fix: if rule.is_some() {
                         "narrow or remove that rule, or put a deny before it".into()
                     } else {
@@ -314,14 +391,21 @@ fn blocked(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc: 
                     rule,
                     path: None,
                 };
+                if v.unknown.is_none() {
+                    return v;
+                }
+                maybe = Some(v);
             }
         }
+    }
+    if let Some(v) = maybe {
+        return v;
     }
     let (show, rule, why) = match reason {
         Some((s, t, f)) => (e.sp.pick(t).map(|p| (s, p)), rule_ref(e, &f), e.fate_text(&f)),
         None => (None, None, "no packet gets there".into()),
     };
-    Verdict { pass: true, reason: why, fix: String::new(), show, rule, path: None }
+    Verdict { pass: true, unknown: None, reason: why, fix: String::new(), show, rule, path: None }
 }
 
 /// The original form of some of the packets of an end.
@@ -354,6 +438,7 @@ fn reachable(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc
         e.sp.or(high, without)
     };
     let mut shown = None;
+    let mut maybe = None;
     let mut asked = false;
     for &(s, src) in from {
         if matches!((&a.dst, s), (Endpoint::Node(d), Start::Node(n)) if *d == n) {
@@ -422,17 +507,16 @@ fn reachable(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc
             }
             let (b, _) = e.sp.blocks(show, 1);
             let part = if show == want { String::new() } else { format!("{} from {} ", b[0].service(), b[0].src_text()) };
-            let guess = match &x.fate {
-                Fate::Denied(_, id) => {
-                    id.rule.is_some_and(|r| e.net.chains[id.chain].rules[r].conds.iter().any(|c| matches!(c, Cond::Unknown(_))))
-                }
-                _ => false,
-            };
-            let how = match (sometimes, guess) {
-                (true, true) => "may be ",
-                (true, false) => "on one of several ways, ",
+            let unknown = if sometimes { depends(e, s, &p) } else { None };
+            if unknown.is_some() && maybe.is_some() {
+                continue;
+            }
+            let how = match (sometimes, &unknown) {
+                (true, Some(_)) => "may be ",
+                (true, None) => "on one of several ways, ",
                 _ => "",
             };
+            let on = unknown.as_ref().map_or(String::new(), |u| format!(", depending on `{u}`"));
             let fix = match &x.fate {
                 Fate::Denied(_, id) if id.rule.is_none() => "add an allow rule for it to that chain",
                 Fate::Denied(..) => "put an allow rule for it before that rule",
@@ -442,19 +526,25 @@ fn reachable(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc
                 Fate::Accepted(_) | Fate::Subnet(..) => "correct the address translation or the destination",
                 _ => "",
             };
-            return Verdict {
+            let v = Verdict {
                 pass: false,
-                reason: format!("{part}{how}{}", e.fate_text(&x.fate)),
+                unknown,
+                reason: format!("{part}{how}{}{on}", e.fate_text(&x.fate)),
                 fix: fix.into(),
                 show: Some((s, p)),
                 rule: rule_ref(e, &x.fate),
                 path: Some((e.path_names(&x.flow), x.fate.delivered())),
             };
+            if v.unknown.is_none() {
+                return v;
+            }
+            maybe = Some(v);
         }
         if !e.sp.is_none(never) {
             let show = e.sp.pick(never).map(|p| (s, p));
             return Verdict {
                 pass: false,
+                unknown: None,
                 reason: "no packet gets there".into(),
                 fix: String::new(),
                 show,
@@ -469,6 +559,7 @@ fn reachable(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc
                 let show = e.sp.pick(x.flow.orig).map(|p| (s, p));
                 return Verdict {
                     pass: false,
+                    unknown: None,
                     reason: format!("it arrives without passing {}", e.net.nodes[v].name),
                     fix: format!("route it through {}", e.net.nodes[v].name),
                     show,
@@ -481,8 +572,17 @@ fn reachable(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc
             }
             if let Some((set, r)) = e.replies(s, x).into_iter().next() {
                 let show = e.sp.pick(set).map(|p| (s, p));
+                // Which condition the reply met is not written down, so any in that chain may be the one.
+                let unknown = match r.fate {
+                    Fate::Denied(_, id) => e.net.chains[id.chain].rules.iter().flat_map(|r| &r.conds).find_map(|c| match c {
+                        Cond::Unknown(t) => Some(t.clone()),
+                        _ => None,
+                    }),
+                    _ => None,
+                };
                 return Verdict {
                     pass: false,
+                    unknown,
                     reason: format!("it arrives, but the reply is lost: {}", e.fate_text(&r.fate)),
                     fix: match r.fate {
                         Fate::NoRoute(n) if e.net.nodes[n].kind == Kind::Cloud => {
@@ -504,9 +604,13 @@ fn reachable(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc
             shown = e.sp.pick(g).map(|p| (s, p));
         }
     }
+    if let Some(v) = maybe {
+        return v;
+    }
     if !asked {
         return Verdict {
             pass: false,
+            unknown: None,
             reason: "there is no such packet: source and destination have no address family or place in common".into(),
             fix: "correct the source or the destination".into(),
             show: None,
@@ -515,7 +619,7 @@ fn reachable(e: &mut Engine, a: &Assertion, from: &[(Start, Set)], dst: Set, svc
         };
     }
     let way = if a.oneway { "every packet arrives" } else { "every packet arrives and every reply comes back" };
-    Verdict { pass: true, reason: way.into(), fix: String::new(), show: shown, rule: None, path: None }
+    Verdict { pass: true, unknown: None, reason: way.into(), fix: String::new(), show: shown, rule: None, path: None }
 }
 
 /// The same address twice on one wire.
@@ -544,7 +648,7 @@ fn addresses(net: &Network, segs: &[Segment]) -> Vec<Finding> {
 }
 
 /// Rules that never match, and rules that let the whole world in.
-fn rules(e: &mut Engine) -> Vec<Finding> {
+fn rules(e: &mut Engine, world: &World) -> Vec<Finding> {
     e.survey();
     let net = e.net;
     let mut out = vec![];
@@ -687,19 +791,16 @@ fn rules(e: &mut Engine) -> Vec<Finding> {
             if r.action != Action::Accept || !node.ifaces.is_empty() || chain.name.eq_ignore_ascii_case("output") {
                 continue;
             }
-            let new = e.sp.value(EST, 0);
-            let mut open = e.sp.and(hit, new);
-            // Any interface: one that no rule names must pass too.
-            for f in [IIF, OIF] {
-                let other = e.sp.value(f, 0);
-                open = e.sp.and(open, other);
+            let open = e.sp.and(hit, world.risky);
+            // Most rules are for a few addresses: one look at all ports together is enough for them.
+            if !world.wide(e, open) {
+                continue;
             }
             let mut names = vec![];
-            for (p, what) in DATA.iter().chain(ADMIN) {
-                let q = service(e, &[Service { proto: Some(TCP), ports: Some((*p, *p)) }]);
-                let q = e.sp.and(open, q);
-                if wide(e, q) {
-                    names.push((p, what));
+            for (p, what, s) in &world.ports {
+                let q = e.sp.and(open, *s);
+                if world.wide(e, q) {
+                    names.push((*p, *what));
                 }
             }
             if !names.is_empty() {
@@ -713,16 +814,40 @@ fn rules(e: &mut Engine) -> Vec<Finding> {
     out
 }
 
-/// Whether anybody can send these packets, and not only some known addresses: a whole /8 of public addresses is enough.
-fn wide(e: &mut Engine, s: Set) -> bool {
-    let from = e.sp.forget(s, &[DST, PROTO, DPORT, SPORT, EST, IIF, OIF]);
-    let v4 = (1..224u8).filter(|a| *a != 10 && *a != 127).map(|a| IpNet::new(std::net::Ipv4Addr::new(a, 0, 0, 0).into(), 8));
-    let v6 = (0x20..0x40u16).map(|a| IpNet::new(std::net::Ipv6Addr::new(a << 8, 0, 0, 0, 0, 0, 0, 0).into(), 8));
-    v4.chain(v6).flatten().any(|n| {
-        let n = e.sp.nets(SRC, &[n]);
-        let miss = e.sp.minus(n, from);
-        e.sp.is_none(miss)
-    })
+/// Sets that every rule is compared with.
+struct World {
+    /// A new connection to one of `ports`, over an interface that no rule names: any interface must do.
+    risky: Set,
+    ports: Vec<(&'static u16, &'static &'static str, Set)>,
+    /// The public /8 networks.
+    nets: Vec<Set>,
+}
+
+impl World {
+    fn new(e: &mut Engine) -> Self {
+        let mut ports = vec![];
+        for (p, what) in DATA.iter().chain(ADMIN) {
+            ports.push((p, what, service(e, &[Service { proto: Some(TCP), ports: Some((*p, *p)) }])));
+        }
+        let mut risky = union(e, ports.iter().map(|p| p.2));
+        for f in [EST, IIF, OIF] {
+            let none = e.sp.value(f, 0);
+            risky = e.sp.and(risky, none);
+        }
+        let v4 = (1..224u8).filter(|a| *a != 10 && *a != 127).map(|a| IpNet::new(std::net::Ipv4Addr::new(a, 0, 0, 0).into(), 8));
+        let v6 = (0x20..0x40u16).map(|a| IpNet::new(std::net::Ipv6Addr::new(a << 8, 0, 0, 0, 0, 0, 0, 0).into(), 8));
+        let nets = v4.chain(v6).flatten().map(|n| e.sp.net(SRC, n)).collect();
+        Self { risky, ports, nets }
+    }
+
+    /// Whether anybody can send these packets, and not only some known addresses: a whole /8 of public addresses is enough.
+    fn wide(&self, e: &mut Engine, s: Set) -> bool {
+        if e.sp.is_none(s) {
+            return false;
+        }
+        let from = e.sp.forget(s, &[DST, PROTO, DPORT, SPORT, EST, IIF, OIF]);
+        self.nets.iter().any(|n| e.sp.and(*n, from) == *n)
+    }
 }
 
 fn list(l: &[(&u16, &&str)]) -> String {
@@ -731,7 +856,7 @@ fn list(l: &[(&u16, &&str)]) -> String {
 }
 
 /// What the outside can reach that it should not.
-fn exposure(e: &mut Engine, wanted: &[(usize, Set)]) -> Vec<Finding> {
+fn exposure(e: &mut Engine, world: &World, wanted: &[(usize, Set)]) -> Vec<Finding> {
     let mut out = vec![];
     let net = e.net;
     for c in (0..net.nodes.len()).filter(|n| net.nodes[*n].kind == Kind::Cloud) {
@@ -763,11 +888,10 @@ fn exposure(e: &mut Engine, wanted: &[(usize, Set)]) -> Vec<Finding> {
                 level = Level::Error;
                 show = Some(cur);
             } else {
-                for (i, (p, what)) in DATA.iter().chain(ADMIN).enumerate() {
-                    let q = service(e, &[Service { proto: Some(TCP), ports: Some((*p, *p)) }]);
-                    let hit = e.sp.and(cur, q);
-                    if !e.sp.is_none(hit) && wide(e, hit) {
-                        names.push((p, what));
+                for (i, (p, what, s)) in world.ports.iter().enumerate() {
+                    let hit = e.sp.and(cur, *s);
+                    if world.wide(e, hit) {
+                        names.push((*p, *what));
                         if i < DATA.len() {
                             level = Level::Error;
                         }

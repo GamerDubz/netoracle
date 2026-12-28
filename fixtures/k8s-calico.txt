@@ -1,0 +1,89 @@
+Calico asks its policies in their order and takes the first rule that matches. A NetworkPolicy counts as order 1000.
+What no rule matches is denied at the end of a tier, if a policy of that tier selects the pod. `Pass` goes on to the next tier.
+-- p.yaml --
+{ apiVersion: v1, kind: Pod, metadata: { name: web, namespace: shop, labels: { app: web } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: db, namespace: shop, labels: { app: db } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: old, namespace: shop, labels: { app: old } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: agent, namespace: ops, labels: { app: agent } } }
+---
+apiVersion: projectcalico.org/v3
+kind: Tier
+metadata: { name: security }
+spec: { order: 100 }
+---
+apiVersion: projectcalico.org/v3
+kind: GlobalNetworkPolicy
+metadata: { name: security.bad }
+spec:
+  tier: security
+  order: 1
+  selector: all()
+  types: [ Ingress ]
+  ingress:
+  - action: Deny
+    source: { selector: "app == 'old'" }
+  - action: Allow
+    protocol: TCP
+    source: { selector: "app == 'agent'", namespaceSelector: "projectcalico.org/name == 'ops'" }
+    destination: { ports: [ 9100, "9200:9300" ] }
+  - action: Pass
+---
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata: { name: late, namespace: shop }
+spec:
+  order: 2000
+  selector: app == 'db'
+  ingress:
+  - action: Deny
+    protocol: TCP
+    source: { selector: "app == 'web'" }
+  - action: Allow
+    protocol: UDP
+    source: { selector: "app in {'web', 'agent'}" }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: db, namespace: shop }
+spec:
+  podSelector: { matchLabels: { app: db } }
+  ingress:
+  - from: [ { podSelector: { matchLabels: { app: web } } } ]
+    ports: [ { port: 5432 } ]
+---
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata: { name: early, namespace: shop }
+spec:
+  order: 10
+  selector: app == 'db'
+  ingress:
+  - action: Deny
+    protocol: UDP
+    source: { selector: "app == 'web'" }
+    destination: { ports: [ 53 ] }
+-- a.net --
+assert shop/old -> shop/web blocked
+assert ops/agent -> shop/db tcp/9250 reachable
+assert ops/agent -> shop/db tcp/5432 blocked
+assert ops/agent -> shop/db udp/99 blocked
+assert shop/web -> shop/db tcp/5432 reachable
+assert shop/web -> shop/db tcp/80 blocked
+assert shop/web -> shop/db udp/53 blocked
+assert shop/web -> shop/db udp/54 reachable
+assert ops/agent -> shop/web tcp/80 reachable
+assert shop/db -> internet tcp/443 reachable
+-- want --
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass

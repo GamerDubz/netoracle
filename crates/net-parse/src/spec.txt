@@ -25,10 +25,11 @@ assert inet -> web tcp/443 reachable [via fw] [oneway]    all packets arrive, re
                                                           clients use source ports 32768-65535
 assert inet -> 10.0.2.0/24 blocked                        no packet arrives, at any address
 
-Other inputs, alone or with net-pipe text: iptables-save, nft list ruleset, Kubernetes YAML, `terraform show -json`.
+Other inputs, alone or with net-pipe text: iptables-save, nft list ruleset, Kubernetes YAML (NetworkPolicy, ClusterNetworkPolicy, Cilium, Calico; pods are NAMESPACE/NAME, the outside is internet), `terraform show -json`.
 
-Result: {ok, passed, failed,
- asserts:[{assert, pass, line, reason, path:[device], packet, rule:{rule,line}, fix}],
+Result: {ok, passed, failed, unknown,
+ asserts:[{assert, pass, unknown, line, reason, path:[device], packet, rule:{rule,line}, fix}],
  findings:[{code, level:error|warning|info, node, rule, file, line, message, fix, because:[{rule,line}], packet}]}
-Codes: shadowed-rule redundant-rule never-matches unreachable-rule exposed open-to-world forwarding-loop blackhole bad-next-hop bgp-peer-down bgp-unstable duplicate-ip no-pods
+Codes: shadowed-rule redundant-rule never-matches unreachable-rule exposed open-to-world forwarding-loop blackhole bad-next-hop bgp-peer-down bgp-unstable duplicate-ip no-pods not-read
+unknown names a condition, such as a DNS name or `-m string`, that the answer depends on: neither reachable nor blocked is proved.
 --strict exits 3 when ok is false: put the old configuration back, or fix it.

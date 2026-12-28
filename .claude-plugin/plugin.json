@@ -1,6 +1,6 @@
 {
   "name": "netoracle",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Verify firewall, routing and cloud network configurations for every possible packet.",
   "author": {
     "name": "GamerDubz"

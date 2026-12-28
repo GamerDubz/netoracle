@@ -1,0 +1,61 @@
+The lower priority goes first, wherever it stands in the file. The baseline is only for pods that no NetworkPolicy selects.
+`networks` in an admin policy also means pods with such an address.
+-- p.yaml --
+{ apiVersion: v1, kind: Pod, metadata: { name: open, namespace: a, labels: { app: open } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: shut, namespace: a, labels: { app: shut } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: client, namespace: b, labels: { app: client } } }
+---
+apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata: { name: later }
+spec:
+  priority: 20
+  subject: { namespaces: { matchLabels: { kubernetes.io/metadata.name: b } } }
+  egress:
+  - action: Deny
+    to: [ { networks: [ 0.0.0.0/0 ] } ]
+---
+apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata: { name: sooner }
+spec:
+  priority: 10
+  subject: { pods: { namespaceSelector: {}, podSelector: { matchLabels: { app: client } } } }
+  egress:
+  - action: Allow
+    to: [ { namespaces: { matchLabels: { kubernetes.io/metadata.name: a } } } ]
+    ports: [ { portNumber: { protocol: TCP, port: 80 } }, { portRange: { protocol: UDP, start: 100, end: 200 } } ]
+---
+apiVersion: policy.networking.k8s.io/v1alpha1
+kind: BaselineAdminNetworkPolicy
+metadata: { name: default }
+spec:
+  subject: { namespaces: { matchLabels: { kubernetes.io/metadata.name: a } } }
+  ingress:
+  - action: Deny
+    from: [ { namespaces: {} } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: open, namespace: a }
+spec:
+  podSelector: { matchLabels: { app: open } }
+  ingress: [ { from: [ { namespaceSelector: {} } ] } ]
+-- a.net --
+assert b/client -> a/open tcp/80 reachable
+assert b/client -> a/open udp/200 reachable
+assert b/client -> a/open tcp/81 blocked
+assert b/client -> a/shut tcp/80 blocked
+assert a/open -> a/shut blocked
+assert a/shut -> a/open tcp/81 reachable
+assert b/client -> internet blocked
+-- want --
+pass
+pass
+pass
+pass
+pass
+pass
+pass

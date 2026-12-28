@@ -4,6 +4,7 @@
 //!
 //! ```text
 //! pass | fail: PART OF THE REASON       one for each assertion, in order
+//! unknown: PART OF THE REASON           an assertion that is neither proved nor refuted
 //! finding: CODE @MARK                   the line with `#@MARK`, or FILE:LINE, or nothing; all findings must be listed
 //! trace PACKET = PART OF THE RESULT
 //! allows: FROM -> TO SERVICE            in diffs, between the files old.* and new.*; all must be listed
@@ -69,7 +70,7 @@ fn run(text: &str) -> Result<(), String> {
     let mut asserts = vec![];
     let mut by: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for l in want.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-        if l == "pass" || l.starts_with("fail") {
+        if l == "pass" || l.starts_with("fail") || l.starts_with("unknown") {
             asserts.push(l.to_string());
         } else if let Some(p) = l.strip_prefix("trace ") {
             by.entry("trace").or_default().push(p.into());
@@ -115,8 +116,10 @@ fn run(text: &str) -> Result<(), String> {
     for (w, c) in asserts.iter().zip(&report.asserts) {
         let good = if w == "pass" {
             c.pass
+        } else if let Some(w) = w.strip_prefix("unknown:") {
+            !c.pass && c.unknown.is_some() && c.reason.contains(w.trim())
         } else {
-            !c.pass && c.reason.contains(w.trim_start_matches("fail").trim_start_matches(':').trim())
+            !c.pass && c.unknown.is_none() && c.reason.contains(w.trim_start_matches("fail").trim_start_matches(':').trim())
         };
         if !good {
             wrong.push(format!("{}\n    want {w}\n    got  {}: {}", c.assert, if c.pass { "pass" } else { "fail" }, c.reason));

@@ -1,0 +1,25 @@
+Whether a packet has the text of `-m string` in it is not known, so web is neither open nor closed on port 80. SSH is open for sure, although a rate limit
+stands before it, and port 81 is closed for sure.
+-- web.v4 --
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -p tcp --dport 80 -m string --string secret --algo bm -j DROP
+-A INPUT -p tcp --dport 80 -j ACCEPT
+-A INPUT -p tcp --dport 22 -m limit --limit 5/min -j LOG
+-A INPUT -s 10.0.0.0/8 -p tcp --dport 22 -j ACCEPT
+COMMIT
+-- a.net --
+host pc 10.0.0.1/24
+host srv 10.0.0.2/24
+srv | iptables web.v4
+assert pc -> srv tcp/80 oneway reachable
+assert pc -> srv tcp/80 blocked
+assert pc -> srv tcp/81 blocked
+assert pc -> srv tcp/22 blocked
+-- want --
+unknown: string
+unknown: string
+pass
+fail: pc can send

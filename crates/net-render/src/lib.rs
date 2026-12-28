@@ -47,13 +47,20 @@ pub fn report(net: &Network, r: &Report) -> Scene {
     let rows = r.asserts.iter().map(|c| {
         // Green arrives as it should, red arrives though it must not, amber is stopped.
         let color = match (c.expect, c.delivered) {
+            _ if c.unknown.is_some() => AMBER,
             (Expect::Blocked, true) if !c.pass => RED,
             (_, true) if c.pass => GREEN,
             _ => AMBER,
         };
         Row {
             color,
-            mark: if c.pass { "PASS" } else { "FAIL" },
+            mark: if c.pass {
+                "PASS"
+            } else if c.unknown.is_some() {
+                "????"
+            } else {
+                "FAIL"
+            },
             title: c.assert.clone(),
             detail: c.reason.clone(),
             path: c.path.clone(),
@@ -75,6 +82,7 @@ pub fn report(net: &Network, r: &Report) -> Scene {
         (0, true) if r.passed == 0 => "No errors found".into(),
         (0, true) => format!("All {} assertions hold", r.passed),
         (0, false) => "The configuration has errors".into(),
+        (f, _) if r.unknown > 0 => format!("{f} of {} assertions do not hold", f + r.passed),
         (f, _) => format!("{f} of {} assertions fail", f + r.passed),
     };
     draw(net, &title, rows, &alarms)

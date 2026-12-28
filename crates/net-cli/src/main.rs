@@ -3,6 +3,7 @@
 
 mod http;
 mod mcp;
+mod report;
 mod rpc;
 mod session;
 
@@ -22,11 +23,13 @@ netoracle checks routing, firewall and cloud network configurations without runn
   netoracle mcp                       serve AI agents over standard input and output
   netoracle serve [ADDRESS]           the web page, on this computer (127.0.0.1:8094)
 
-FILE is net-pipe text, iptables-save, nft list ruleset, Kubernetes YAML or terraform show -json; - is standard input.
+FILE is net-pipe text, iptables-save, nft list ruleset, Kubernetes, Cilium or Calico YAML,
+or terraform show -json; - is standard input.
 In diff, several files for one side are joined with commas.
 
   --strict      exit with code 3 when something is wrong
   --json        one JSON object instead of text
+  --format F    of eval: text, json, github (notes on the lines of a pull request) or sarif
   -o FILE       write to a file
 
 Exit codes: 0 done, 2 the input could not be read, 3 --strict and something is wrong.";
@@ -120,7 +123,15 @@ pub fn write_picture(f: &str, scene: &net_render::Scene) -> Result<(), String> {
 
 fn run(cmd: &str, mut a: pico_args::Arguments) -> Result<u8, String> {
     let strict = a.contains("--strict");
-    let json = a.contains("--json");
+    let mut json = a.contains("--json");
+    let format: Option<String> = a.opt_value_from_str("--format").map_err(|e| e.to_string())?;
+    match format.as_deref() {
+        None | Some("text") => {}
+        Some("json") => json = true,
+        Some("github" | "sarif") if cmd == "eval" => {}
+        Some(f @ ("github" | "sarif")) => return Err(format!("--format {f} goes with eval")),
+        Some(f) => return Err(format!("--format {f} is not text, json, github or sarif")),
+    }
     let is_diff = a.contains("--diff") || cmd == "diff";
     let out: Option<String> = a.opt_value_from_str(["-o", "--out"]).map_err(|e| e.to_string())?;
     let packet: Option<String> = a.opt_value_from_str("--packet").map_err(|e| e.to_string())?;
@@ -172,7 +183,13 @@ fn run(cmd: &str, mut a: pico_args::Arguments) -> Result<u8, String> {
         "eval" => {
             let net = some(&rest)?;
             let r = check(&net, Options::default());
-            emit(if json { line(serde_json::to_string(&r))? } else { report_text(&r) })?;
+            let only = if rest.len() == 1 { rest[0].as_str() } else { "" };
+            emit(match format.as_deref() {
+                Some("github") => report::annotations(&r, only),
+                Some("sarif") => report::sarif(&r, only),
+                _ if json => line(serde_json::to_string(&r))?,
+                _ => report_text(&r),
+            })?;
             Ok(if strict && !r.ok { 3 } else { 0 })
         }
         "diff" => {
@@ -207,7 +224,18 @@ fn run(cmd: &str, mut a: pico_args::Arguments) -> Result<u8, String> {
 fn report_text(r: &Report) -> String {
     let mut o = String::new();
     for c in &r.asserts {
-        let _ = writeln!(o, "{}  {}", if c.pass { "pass" } else { "FAIL" }, c.assert);
+        let _ = writeln!(
+            o,
+            "{}  {}",
+            if c.pass {
+                "pass"
+            } else if c.unknown.is_some() {
+                "????"
+            } else {
+                "FAIL"
+            },
+            c.assert
+        );
         let _ = writeln!(o, "      {}", c.reason);
         if !c.pass {
             if !c.path.is_empty() {
@@ -225,8 +253,15 @@ fn report_text(r: &Report) -> String {
     let errors = r.findings.iter().filter(|f| f.level == Level::Error).count();
     let warnings = r.findings.iter().filter(|f| f.level == Level::Warning).count();
     let n = |k: usize, w: &str| format!("{k} {w}{}", if k == 1 { "" } else { "s" });
-    let _ =
-        writeln!(o, "{} hold, {} fail; {}, {}", n(r.passed, "assertion"), r.failed, n(errors, "error"), n(warnings, "warning"));
+    let open = if r.unknown > 0 { format!(", {} cannot be known", r.unknown) } else { String::new() };
+    let _ = writeln!(
+        o,
+        "{} hold, {} fail{open}; {}, {}",
+        n(r.passed, "assertion"),
+        r.failed - r.unknown,
+        n(errors, "error"),
+        n(warnings, "warning")
+    );
     o
 }
 

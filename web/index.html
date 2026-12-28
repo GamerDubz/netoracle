@@ -229,7 +229,7 @@ function show({ report: r, change: c, svg, ms, full: f }) {
   const errors = r.findings.filter(f => f.level === 'error').length, warnings = r.findings.filter(f => f.level === 'warning').length;
   const verdict = c ? (c.ok ? ['good', 'This change is safe to make'] : ['bad', 'Look at this change first'])
     : r.ok ? ['good', r.asserts.length ? 'Everything holds' : 'No mistakes found'] : ['bad', 'Something is wrong'];
-  const facts = [r.asserts.length && `${count(r.passed, 'assertion')} hold, ${r.failed} fail`, (errors || warnings) && `${count(errors, 'error')}, ${count(warnings, 'warning')}`, `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`];
+  const facts = [r.asserts.length && `${count(r.passed, 'assertion')} hold, ${r.failed - (r.unknown || 0)} fail${r.unknown ? `, ${r.unknown} cannot be known` : ''}`, (errors || warnings) && `${count(errors, 'error')}, ${count(warnings, 'warning')}`, `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`];
   $('sum').replaceChildren(el('strong', { className: verdict[0] }, verdict[1]), ...facts.filter(Boolean).map(f => el('span', {}, f)));
   $('picture').innerHTML = svg;
   const lists = [];
@@ -240,7 +240,7 @@ function show({ report: r, change: c, svg, ms, full: f }) {
     list('Newly blocked', rows(c.newly_blocked, 'warn', 'closed'));
     if (!c.newly_allowed.length && !c.newly_blocked.length) lists.push(el('h2', {}, 'No packet is treated differently'));
   }
-  list('Assertions', r.asserts.map(a => row(a.pass ? 'good' : 'bad', a.pass ? 'holds' : 'fails', el('code', {}, a.assert), [a.reason, !a.pass && a.packet && `for example ${a.packet}`, !a.pass && a.fix && `To fix it: ${a.fix}`], a.file, a.line)));
+  list('Assertions', r.asserts.map(a => row(a.pass ? 'good' : a.unknown ? 'warn' : 'bad', a.pass ? 'holds' : a.unknown ? 'unknown' : 'fails', el('code', {}, a.assert), [a.reason, !a.pass && a.packet && `for example ${a.packet}`, !a.pass && a.fix && `To fix it: ${a.fix}`], a.file, a.line)));
   list('Findings', r.findings.map(f => row(f.level === 'error' ? 'bad' : f.level === 'warning' ? 'warn' : '', f.level, f.message, [f.packet && `for example ${f.packet}`, f.fix && `To fix it: ${f.fix}`], f.file, f.line)));
   $('lists').replaceChildren(...lists);
   const marks = {};

@@ -14,7 +14,7 @@ this change needs a look before it goes out
 
 ![The same change as a picture: red is newly open from outside](docs/change.png)
 
-It reads the rules and routes you already have (`iptables-save`, `nft list ruleset`, Kubernetes NetworkPolicy, Terraform for AWS), or a short
+It reads the rules and routes you already have (`iptables-save`, `nft list ruleset`, Kubernetes, Cilium and Calico policies, Terraform for AWS), or a short
 language for whole networks. It does not try a few packets: it computes the set of all packets that get through, IPv4 and IPv6, so "blocked" means blocked
 from every address and port. One small program, no Docker, no SMT solver, nothing leaves your computer.
 
@@ -84,6 +84,7 @@ assert inet -> db blocked
 | exposed, open-to-world | risky services or `sensitive` hosts that the outside can connect to |
 | forwarding-loop | packets go round in a circle |
 | blackhole, bad-next-hop | packets go to a place that cannot pass them on |
+| not-read | a policy that is left out of the answer |
 | bgp-peer-down, bgp-unstable, duplicate-ip, no-pods | the configuration cannot work as written |
 
 `diff` lists every group of packets that a change newly allows or blocks, which assertions break, and which findings are new.
@@ -96,12 +97,17 @@ assert inet -> db blocked
 | `iptables-save`, `ip6tables-save` | filter, nat and raw rules, own chains, connection states, multiport, interfaces, address ranges |
 | `nft list ruleset` | tables, chains, sets, maps in verdicts, priorities, nat |
 | Kubernetes YAML | NetworkPolicy for pods and namespaces, `ipBlock`, `endPort`, named ports |
+| Cluster-wide policies | ClusterNetworkPolicy (admin and baseline tier, priority, Accept, Deny, Pass), and the older AdminNetworkPolicy and BaselineAdminNetworkPolicy |
+| Cilium | CiliumNetworkPolicy and CiliumClusterwideNetworkPolicy: endpoints, CIDRs, entities, ports, ICMP, deny rules, `enableDefaultDeny` |
+| Calico | NetworkPolicy, GlobalNetworkPolicy, tiers, order, Allow, Deny, Pass, the selector language, network sets |
 | `terraform show -json` | AWS security groups and their rules, network ACLs, route tables, gateways, instances, load balancers, RDS, ElastiCache |
 
-**What it cannot see:** a condition it does not know (`-m string`, `-m recent`) may or may not match, so where the answer
-depends on it neither `reachable` nor `blocked` holds. Packets of state RELATED, fragments, tunnels, IP options and policy routing are not part of the model.
+**What it cannot see:** a condition it does not know (`-m string`, a DNS name in a Cilium policy, HTTP rules) may or may not match. Where the answer
+depends on it, neither `reachable` nor `blocked` holds: the assertion fails, and `unknown` names the condition. Packets of state RELATED, fragments, tunnels, IP options and policy routing are not part of the model.
 A `reachable` assertion expects TCP and UDP clients to use source ports 32768 to 65535. OSPF and BGP are computed as they are after everything
 has settled. A Kubernetes network plugin that ignores policies will still ignore them.
+Policies for nodes, and Calico policies that select by service account, are not read; a `not-read` finding names each. Among cluster-wide, Cilium and Calico rules it does not look for
+ones that never match.
 
 ## Use
 
@@ -115,15 +121,16 @@ netoracle serve                         the web page, on this computer
 netoracle spec                          the language and the JSON output
 ```
 
-**In CI or before applying a change:** `--strict` exits with code 3 when something is wrong, `--json` prints one JSON object.
+**In CI or before applying a change:** `--strict` exits with code 3 when something is wrong, `--json` prints one JSON object. `eval --format github` shows what is wrong as
+notes on the lines of a pull request in GitHub Actions, and `--format sarif` writes it for code scanning.
 
 ```
 iptables-save > now.v4
 netoracle diff --strict now.v4 new.v4 && iptables-restore new.v4
 ```
 
-**For AI agents:** `claude mcp add netoracle -- /path/to/netoracle mcp`. Tools: `spec`, `verify`, `diff` and `render`; together they take 405 tokens of
-context, and the language 649 (counted with `o200k_base`). [skills/netoracle/SKILL.md](skills/netoracle/SKILL.md) tells an agent how to use them.
+**For AI agents:** `claude mcp add netoracle -- /path/to/netoracle mcp`. Tools: `spec`, `verify`, `diff` and `render`; together they take 411 tokens of
+context, and the language 709 (counted with `o200k_base`). [skills/netoracle/SKILL.md](skills/netoracle/SKILL.md) tells an agent how to use them.
 A configuration is sent once: `verify` gives it an id, and `{"config": "@1", "change": "-old line\n+new line"}` tries a change, or several at once, and answers
 with only what is different. `packets` follows single packets hop by hop.
 
@@ -141,7 +148,7 @@ and interface.
 
 ## How well it works
 
-- 64 small networks in `fixtures/` were worked out by hand from the documentation of the protocols and tools. All of them get the expected answer.
+- 73 small networks in `fixtures/` were worked out by hand from the documentation of the protocols and tools. All of them get the expected answer.
 - A second, simple program in `crates/net-verify/tests/oracle.rs` sends single packets through random networks with filters, NAT and routes.
   In 20,000 networks and about 2.4 million packets, it and the packet sets never disagreed. (`ORACLE_ROUNDS=20000 cargo test --release -p netoracle-verify`)
 - The program, the WASM and the npm package give the same answers on all fixtures and examples.
@@ -149,7 +156,7 @@ and interface.
   `ip6tables` and the older `iptables-legacy`, sends real packets through it, and compares where each one comes out and how it was translated.
   Its first complete run found two mistakes that both solvers shared, in nftables rules about IPv4 and IPv6 in one table. They are corrected, and 69,360 packets then gave no difference.
 
-It has not been compared with real routers, with Kubernetes network plugins, with AWS or with Batfish. The kernel test covers the first packet of a connection, not the replies. If it is wrong about one of your configurations, please [send it](CONTRIBUTING.md).
+It has not been compared with real routers, with Kubernetes network plugins (Cilium and Calico included: their rules follow the official definitions), with AWS or with Batfish. The kernel test covers the first packet of a connection, not the replies. If it is wrong about one of your configurations, please [send it](CONTRIBUTING.md).
 
 ## Benchmarks
 
@@ -158,16 +165,16 @@ the browser version, already loaded, in Node 24.
 
 | | Program | WASM |
 |---|---:|---:|
-| Start up, and print the language | 14.2 ms |  |
-| Office: 1 firewall, 4 assertions | 18.5 ms | 5.0 ms |
-| iptables, 100 rules | 89.9 ms | 170.1 ms |
-| iptables, 1,000 rules | 788.3 ms | 1691.0 ms |
-| iptables, 5,000 rules | 4237.1 ms | 8808.1 ms |
-| iptables, 1,000 rules, one more: what changes? | 1631.4 ms | 3467.5 ms |
-| OSPF ring, 10 routers, 20 assertions | 39.3 ms | 29.9 ms |
-| OSPF ring, 50 routers, 100 assertions | 822.1 ms | 862.8 ms |
-| Kubernetes, 49 policies | 22.6 ms | 9.0 ms |
-| Size on disk (Windows) | 1.72 MiB | 0.83 MiB, 279 KiB compressed |
+| Start up, and print the language | 13.5 ms |  |
+| Office: 1 firewall, 4 assertions | 18.2 ms | 4.7 ms |
+| iptables, 100 rules | 23.0 ms | 9.6 ms |
+| iptables, 1,000 rules | 105.9 ms | 109.0 ms |
+| iptables, 5,000 rules | 532.1 ms | 655.9 ms |
+| iptables, 1,000 rules, one more: what changes? | 267.1 ms | 297.5 ms |
+| OSPF ring, 10 routers, 20 assertions | 39.9 ms | 31.0 ms |
+| OSPF ring, 50 routers, 100 assertions | 775.0 ms | 833.1 ms |
+| Kubernetes, 49 policies | 25.7 ms | 11.9 ms |
+| Size on disk (Windows) | 1.84 MiB | 0.91 MiB, 315 KiB compressed |
 
 Run `node bench/bench.mjs` after building. It also checks that no result has changed; every sample is in `bench/results.json`. The networks are made by
 `bench/inputs.mjs`. The rules are random hosts and small networks, which is hard on this method: rules for ranges and ports go quicker.
