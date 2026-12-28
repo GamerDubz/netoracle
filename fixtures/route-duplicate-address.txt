@@ -1,0 +1,8 @@
+The wire has 10.0.0.5 twice.
+-- a.net --
+router r lan=10.0.0.1/24
+host a 10.0.0.5/24
+host b 10.0.0.5/24 #@D
+host c 10.0.0.6/24
+-- want --
+finding: duplicate-ip @D

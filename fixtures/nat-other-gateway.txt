@@ -1,0 +1,17 @@
+The web server answers through another router, which does not know about the translation.
+-- a.net --
+cloud inet 203.0.113.1/29
+router fw wan=203.0.113.2/29 lan=10.0.1.1/24
+router other wan=203.0.113.3/29 lan=10.0.1.2/24
+host web 10.0.1.10/24 gw 10.0.1.2
+fw | route default via 203.0.113.1
+   | dnat tcp/443 any -> 203.0.113.2 to web
+   | forward allow tcp/443 any -> web
+   | input default deny
+other | route default via 203.0.113.1
+   | input default deny
+assert inet -> web tcp/443 reachable oneway
+assert inet -> web tcp/443 reachable
+-- want --
+pass
+fail: reply is lost

@@ -1,0 +1,16 @@
+With a source translation the answer comes back.
+-- a.net --
+cloud inet 203.0.113.1/30
+router fw wan=203.0.113.2/30 lan=10.0.1.1/24
+host laptop 10.0.1.10/24 gw 10.0.1.1
+fw | route default via 203.0.113.1
+   | snat 10.0.0.0/8 -> any out wan to masquerade
+   | forward allow tcp/443 10.0.1.0/24 -> any out wan
+   | input default deny
+assert laptop -> inet tcp/443 reachable
+assert laptop -> inet tcp/80 blocked
+assert inet -> laptop blocked
+-- want --
+pass
+pass
+pass

@@ -1,0 +1,14 @@
+{
+  "name": "netoracle",
+  "version": "1.0.0",
+  "description": "Checks firewall, routing, Kubernetes and Terraform network configurations for every possible packet",
+  "type": "module",
+  "bin": { "netoracle": "cli.mjs" },
+  "exports": "./index.mjs",
+  "files": ["cli.mjs", "index.mjs", "lib"],
+  "scripts": { "prepack": "node pack.mjs" },
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/GamerDubz/netoracle.git", "directory": "npm" },
+  "keywords": ["network", "firewall", "iptables", "nftables", "kubernetes", "networkpolicy", "terraform", "verification", "wasm"]
+}

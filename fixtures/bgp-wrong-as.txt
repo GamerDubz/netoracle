@@ -1,0 +1,14 @@
+r2 says that r1 is 65009, but it is 65001. The session does not come up on either side.
+-- a.net --
+router r1 lan=10.1.0.1/16 up=192.0.2.1/30
+router r2 lan=10.2.0.1/16 up=192.0.2.2/30
+r1 | bgp 65001 10.1.0.0/16
+   | peer 192.0.2.2 65002
+r2 | bgp 65002 10.2.0.0/16
+   | peer 192.0.2.1 65009 #@P
+host a 10.1.0.5/16 gw 10.1.0.1
+host b 10.2.0.5/16 gw 10.2.0.1
+assert a -> b reachable
+-- want --
+fail: no route
+finding: bgp-peer-down @P

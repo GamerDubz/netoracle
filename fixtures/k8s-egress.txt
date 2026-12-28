@@ -1,0 +1,36 @@
+The worker may only ask for names and one outside network, apart from one address in it.
+-- p.yaml --
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: worker, namespace: default }
+spec:
+  podSelector: { matchLabels: { app: worker } }
+  policyTypes: [Egress]
+  egress:
+  - ports:
+    - { protocol: UDP, port: 53 }
+  - to:
+    - ipBlock:
+        cidr: 198.51.100.0/24
+        except: [ 198.51.100.7/32 ]
+    ports:
+    - { protocol: TCP, port: 443 }
+    - { protocol: TCP, port: 9000, endPort: 9010 }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: worker, labels: { app: worker } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: dns, labels: { app: dns } } }
+-- a.net --
+assert default/worker -> default/dns udp/53 reachable
+assert default/worker -> default/dns tcp/53 blocked
+assert default/worker -> 198.51.100.8 tcp/443,9005 reachable
+assert default/worker -> 198.51.100.7 tcp/443 blocked
+assert default/worker -> 198.51.100.8 tcp/80 blocked
+assert default/dns -> default/worker reachable
+-- want --
+pass
+pass
+pass
+pass
+pass
+pass

@@ -1,0 +1,13 @@
+Two networks tell each other what they have.
+-- a.net --
+router r1 lan=10.1.0.1/16 up=192.0.2.1/30
+router r2 lan=10.2.0.1/16 up=192.0.2.2/30
+r1 | bgp 65001 10.1.0.0/16
+   | peer 192.0.2.2 65002
+r2 | bgp 65002 10.2.0.0/16
+   | peer 192.0.2.1 65001
+host a 10.1.0.5/16 gw 10.1.0.1
+host b 10.2.0.5/16 gw 10.2.0.1
+assert a -> b reachable
+-- want --
+pass

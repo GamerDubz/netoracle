@@ -1,0 +1,16 @@
+The backup way has the higher distance and is not used. It is used when the main one is not there.
+-- a.net --
+router r1 lan=10.0.1.1/24 a=172.16.0.1/30 b=172.16.0.5/30
+router main in=172.16.0.2/30 out=10.0.2.1/24
+router spare in=172.16.0.6/30 out=10.0.2.2/24
+host h 10.0.1.5/24 gw 10.0.1.1
+host s 10.0.2.5/24 gw 10.0.2.1
+r1 | route 10.0.2.0/24 via 172.16.0.6 distance 200
+   | route 10.0.2.0/24 via 172.16.0.2
+main | route 10.0.1.0/24 via 172.16.0.1
+spare | route 10.0.1.0/24 via 172.16.0.5
+assert h -> s reachable via main
+assert h -> s reachable via spare
+-- want --
+pass
+fail: without passing spare

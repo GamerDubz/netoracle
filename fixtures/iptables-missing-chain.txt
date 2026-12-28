@@ -1,0 +1,8 @@
+A jump to a chain that is not there. iptables-restore refuses this file.
+-- rules.v4 --
+*filter
+:INPUT ACCEPT [0:0]
+-A INPUT -p tcp -j LIMITS
+COMMIT
+-- want --
+error: LIMITS

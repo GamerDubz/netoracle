@@ -1,0 +1,19 @@
+Two equally good ways. One of them has a filter.
+-- a.net --
+router r1 lan=10.0.1.1/24 a=172.16.0.1/30 b=172.16.0.5/30
+router x in=172.16.0.2/30 out=10.0.2.1/24
+router y in=172.16.0.6/30 out=10.0.2.2/24
+host h 10.0.1.5/24 gw 10.0.1.1
+host s 10.0.2.5/24 gw 10.0.2.1
+r1 | route 10.0.2.0/24 via 172.16.0.2
+   | route 10.0.2.0/24 via 172.16.0.6
+x | route 10.0.1.0/24 via 172.16.0.1
+y | route 10.0.1.0/24 via 172.16.0.5
+y | forward allow tcp/443 any -> any
+assert h -> s tcp/443 reachable
+assert h -> s tcp/80 reachable
+assert h -> s tcp/80 blocked
+-- want --
+pass
+fail: on one of several ways
+fail: h can send tcp/80

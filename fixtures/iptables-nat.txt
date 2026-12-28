@@ -1,0 +1,33 @@
+A router that publishes a web server, from the file that iptables-save writes.
+-- a.net --
+cloud inet 203.0.113.1/30
+router fw eth0=203.0.113.2/30 eth1=10.0.1.1/24
+host web 10.0.1.10/24 gw 10.0.1.1
+fw | route default via 203.0.113.1
+   | iptables rules.v4
+assert inet -> web tcp/443 reachable
+assert inet -> web tcp/22 blocked
+assert web -> inet tcp/443 reachable
+assert inet -> fw tcp/22 blocked
+-- rules.v4 --
+*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+-A PREROUTING -i eth0 -p tcp -m tcp --dport 443 -j DNAT --to-destination 10.0.1.10:8443
+-A POSTROUTING -s 10.0.1.0/24 -o eth0 -j MASQUERADE
+COMMIT
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -d 10.0.1.10/32 -i eth0 -p tcp -m tcp --dport 8443 -j ACCEPT
+-A FORWARD -i eth1 -o eth0 -j ACCEPT
+COMMIT
+-- want --
+pass
+pass
+pass
+pass

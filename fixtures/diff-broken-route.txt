@@ -1,0 +1,17 @@
+The new null route cuts y off. x and y are the only two machines; the subnets are not filled by others here, so the
+wires have senders and receivers of their own.
+-- old.net --
+router r a=10.0.1.1/30 b=10.0.2.1/30
+host x 10.0.1.2/30 gw 10.0.1.1
+host y 10.0.2.2/30 gw 10.0.2.1
+assert x -> y tcp/80 reachable
+-- new.net --
+router r a=10.0.1.1/30 b=10.0.2.1/30
+host x 10.0.1.2/30 gw 10.0.1.1
+host y 10.0.2.2/30 gw 10.0.2.1
+r | route 10.0.2.2/32 via null
+assert x -> y tcp/80 reachable
+-- want --
+fail: null route
+blocks: x -> y any
+diff: not ok

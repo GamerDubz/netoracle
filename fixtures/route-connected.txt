@@ -1,0 +1,11 @@
+Two hosts on one wire need no router.
+-- a.net --
+host a 10.0.0.1/24
+host b 10.0.0.2/24
+assert a -> b reachable
+assert b -> a tcp/80 reachable
+assert a -> 10.0.1.0/24 blocked
+-- want --
+pass
+pass
+pass

@@ -1,0 +1,17 @@
+Only port 443 of the public address leads to web, and it changes to 8443 on the way.
+-- a.net --
+cloud inet 203.0.113.1/30
+router fw wan=203.0.113.2/30 lan=10.0.1.1/24
+host web 10.0.1.10/24 gw 10.0.1.1
+fw | route default via 203.0.113.1
+   | dnat tcp/443 any -> 203.0.113.2 to web:8443
+   | forward allow tcp/8443 any -> web
+   | input default deny
+assert inet -> web tcp/443 reachable via fw
+assert inet -> web tcp/22 blocked
+assert inet -> web blocked
+-- want --
+pass
+pass
+fail: inet can send tcp/443
+trace tcp 8.8.8.8 203.0.113.2 443 = accepted by web

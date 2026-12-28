@@ -1,0 +1,16 @@
+The rules are written differently and mean the same.
+-- old.net --
+router r a=10.0.1.1/24 b=10.0.2.1/24
+host x 10.0.1.5/24 gw 10.0.1.1
+host y 10.0.2.5/24 gw 10.0.2.1
+r | forward allow tcp/80 10.0.1.0/24 -> any
+  | forward allow tcp/443 10.0.1.0/24 -> any
+-- new.net --
+router r a=10.0.1.1/24 b=10.0.2.1/24
+host x 10.0.1.5/24 gw 10.0.1.1
+host y 10.0.2.5/24 gw 10.0.2.1
+r | forward allow tcp/443 10.0.1.0/25 -> any
+  | forward allow tcp/80,443 10.0.1.128/25 -> any
+  | forward allow tcp/80 10.0.1.0/25 -> any
+-- want --
+diff: ok

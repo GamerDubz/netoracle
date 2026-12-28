@@ -1,0 +1,43 @@
+name: check
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+      - run: cargo install --locked wasm-bindgen-cli --version 0.2.130
+      - run: bash build.sh
+      - name: The program must stay under 2.5 MB
+        run: bash tests/size.sh target/release 2500000
+      - run: cargo test
+      - run: cargo clippy --all-targets --workspace -- -D warnings
+      - run: cargo fmt --check
+      - run: node tests/web.mjs
+      - run: bash tests/npm.sh
+      - run: npm ci --prefix tests && node tests/mcp.mjs
+  musl:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - run: cargo build --release -p netoracle --target ${{ matrix.target }}
+      - run: bash tests/size.sh target/${{ matrix.target }}/release 2500000
+      - run: target/${{ matrix.target }}/release/netoracle eval --strict examples/office.net

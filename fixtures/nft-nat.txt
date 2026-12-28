@@ -1,0 +1,36 @@
+Publishing and masquerading.
+-- a.net --
+cloud inet 203.0.113.1/30
+router fw eth0=203.0.113.2/30 eth1=10.0.1.1/24
+host web 10.0.1.10/24 gw 10.0.1.1
+fw | route default via 203.0.113.1
+   | nft fw.nft
+assert inet -> web tcp/443 reachable
+assert inet -> web tcp/80 blocked
+assert web -> inet udp/53 reachable
+-- fw.nft --
+table ip nat {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "eth0" tcp dport 443 dnat to 10.0.1.10:8443
+	}
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "eth0" masquerade
+	}
+}
+table ip filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		ct status dnat accept
+		iifname "eth1" oifname "eth0" accept
+	}
+}
+-- want --
+pass
+pass
+pass

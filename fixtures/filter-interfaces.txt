@@ -1,0 +1,16 @@
+Only what comes in by a and leaves by b passes.
+-- a.net --
+router r a=10.0.1.1/24 b=10.0.2.1/24 c=10.0.3.1/24
+host x 10.0.1.5/24 gw 10.0.1.1
+host y 10.0.2.5/24 gw 10.0.2.1
+host z 10.0.3.5/24 gw 10.0.3.1
+r | forward allow any any -> any in a out b
+assert x -> y reachable
+assert x -> z blocked
+assert y -> x blocked
+assert z -> y blocked
+-- want --
+pass
+pass
+pass
+pass

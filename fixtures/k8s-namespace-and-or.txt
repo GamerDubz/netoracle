@@ -1,0 +1,45 @@
+Two entries mean `or`; two selectors in one entry mean `and`. The policy `loose` was meant to be like `tight`.
+-- p.yaml --
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: loose, namespace: a }
+spec:
+  podSelector: { matchLabels: { app: loose } }
+  ingress:
+  - from:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: b } }
+    - podSelector: { matchLabels: { role: client } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: tight, namespace: a }
+spec:
+  podSelector: { matchLabels: { app: tight } }
+  ingress:
+  - from:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: b } }
+      podSelector: { matchLabels: { role: client } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: loose, namespace: a, labels: { app: loose } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: tight, namespace: a, labels: { app: tight } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: client, namespace: a, labels: { role: client } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: client, namespace: b, labels: { role: client } } }
+---
+{ apiVersion: v1, kind: Pod, metadata: { name: other, namespace: b, labels: { role: other } } }
+-- a.net --
+assert b/client -> a/loose reachable
+assert b/other -> a/loose reachable
+assert a/client -> a/loose reachable
+assert b/client -> a/tight reachable
+assert b/other -> a/tight blocked
+assert a/client -> a/tight blocked
+-- want --
+pass
+pass
+pass
+pass
+pass
+pass

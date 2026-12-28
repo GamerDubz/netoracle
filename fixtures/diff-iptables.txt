@@ -1,0 +1,20 @@
+Two rule files without a network. One rule is wider and one is gone.
+-- old.v4 --
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -s 10.0.0.0/24 -p tcp --dport 22 -j ACCEPT
+-A INPUT -p tcp --dport 80 -j ACCEPT
+COMMIT
+-- new.v4 --
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -s 10.0.0.0/23 -p tcp --dport 22 -j ACCEPT
+COMMIT
+-- want --
+allows: input -> new tcp/22
+blocks: input -> new tcp/80
+diff: ok

@@ -1,0 +1,159 @@
+# netoracle
+
+Checks a network configuration for every possible packet, before you apply it.
+
+```
+$ netoracle diff office.net office-new.net
+newly allowed:
+  ! inet -> db  tcp/5432  (any -> 203.0.113.2)
+      by fw/forward#2 (line 13)
+...
+no longer holds: inet -> db blocked
+this change needs a look before it goes out
+```
+
+![The same change as a picture: red is newly open from outside](docs/change.png)
+
+It reads the rules and routes you already have (`iptables-save`, `nft list ruleset`, Kubernetes NetworkPolicy, Terraform for AWS), or a short
+language for whole networks. It does not try a few packets: it computes the set of all packets that get through, IPv4 and IPv6, so "blocked" means blocked
+from every address and port. One small program, no Docker, no SMT solver, nothing leaves your computer.
+
+## Install
+
+Download the program for Windows, Linux or macOS from the [releases](https://github.com/GamerDubz/netoracle/releases), unpack it and run it.
+Or build it with Rust 1.90 or newer:
+
+```
+cargo install --git https://github.com/GamerDubz/netoracle netoracle
+```
+
+Or run the WASM version with Node 20 or newer, without installing anything:
+
+```
+npx -p https://github.com/GamerDubz/netoracle/releases/latest/download/netoracle-npm.tgz netoracle eval rules.v4
+```
+
+## Try it
+
+```
+$ netoracle eval examples/rules.v4
+ERROR examples/rules.v4:8: `-A INPUT -s 10.6.6.6/32 -p tcp -m tcp --dport 22 -j DROP` never takes effect: line 7 matches those packets first and does something else [shadowed-rule]
+      fix: move it before those rules, or remove it
+warn  examples/rules.v4:9: `-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT` lets any address in the world connect to SSH (22) [open-to-world]
+      fix: limit the source addresses
+```
+
+To say what must be true, describe the network and add assertions. The whole language is one page: `netoracle spec`.
+
+```
+cloud inet 203.0.113.1/30
+router fw wan=203.0.113.2/30 staff=10.0.1.1/24 servers=10.0.2.1/24
+host web 10.0.2.10/24 gw 10.0.2.1
+host db 10.0.2.20/24 gw 10.0.2.1 sensitive
+
+fw | route default via 203.0.113.1
+   | dnat tcp/443 any -> 203.0.113.2 to web:8443
+   | forward allow tcp/8443 any -> web
+   | iptables rules.v4                    # or use the real rules of that machine
+
+assert inet -> web tcp/443 reachable via fw
+assert inet -> db blocked
+```
+
+## What it finds
+
+| Finding | Meaning |
+|---|---|
+| assertion fails | with one packet that proves it, the way it takes and the line that lets it through or stops it |
+| shadowed-rule | an earlier rule takes all packets of this one, and does something else |
+| redundant-rule, never-matches, unreachable-rule | rules that do nothing |
+| exposed, open-to-world | risky services or `sensitive` hosts that the outside can connect to |
+| forwarding-loop | packets go round in a circle |
+| blackhole, bad-next-hop | packets go to a place that cannot pass them on |
+| bgp-peer-down, bgp-unstable, duplicate-ip, no-pods | the configuration cannot work as written |
+
+`diff` lists every group of packets that a change newly allows or blocks, which assertions break, and which findings are new.
+
+## What it reads
+
+| Input | How much of it |
+|---|---|
+| net-pipe, its own language | static routes, OSPF (areas, costs, redistribution), BGP (preferences, prepending, MED, route reflection), VRFs, stateful and stateless filters, source and destination NAT |
+| `iptables-save`, `ip6tables-save` | filter, nat and raw rules, own chains, connection states, multiport, interfaces, address ranges |
+| `nft list ruleset` | tables, chains, sets, maps in verdicts, priorities, nat |
+| Kubernetes YAML | NetworkPolicy for pods and namespaces, `ipBlock`, `endPort`, named ports |
+| `terraform show -json` | AWS security groups and their rules, network ACLs, route tables, gateways, instances, load balancers, RDS, ElastiCache |
+
+**What it cannot see:** a condition it does not know (`-m string`, `-m recent`) may or may not match, so where the answer
+depends on it neither `reachable` nor `blocked` holds. Packets of state RELATED, fragments, tunnels, IP options and policy routing are not part of the model.
+A `reachable` assertion expects TCP and UDP clients to use source ports 32768 to 65535. OSPF and BGP are computed as they are after everything
+has settled. A Kubernetes network plugin that ignores policies will still ignore them.
+
+## Use
+
+```
+netoracle eval FILE...                  check; several files make one network
+netoracle diff OLD NEW                  what a change opens and closes
+netoracle trace FILE... --packet "tcp 10.0.1.50 10.0.2.20 5432"
+netoracle render FILE... -o net.png     draw it, as .svg or .png; --diff OLD NEW draws a change
+netoracle serve                         the web page, on this computer
+netoracle spec                          the language and the JSON output
+```
+
+**In CI or before applying a change:** `--strict` exits with code 3 when something is wrong, `--json` prints one JSON object.
+
+```
+iptables-save > now.v4
+netoracle diff --strict now.v4 new.v4 && iptables-restore new.v4
+```
+
+**For AI agents:** `claude mcp add netoracle -- /path/to/netoracle mcp`. Tools: `spec`, `verify`, `diff` and `render`; together they take 303 tokens of
+context, and the language 649 (counted with `o200k_base`). [skills/netoracle/SKILL.md](skills/netoracle/SKILL.md) tells an agent how to use them.
+
+**On a website:** put the folder `web` on any static host. Files are checked in the browser.
+The local server reports its app name, version, and readiness at `GET /health`.
+
+**In JavaScript:** `import { verify, diff, render } from 'netoracle'` with the npm package from the releases.
+
+## Build
+
+`bash build.sh` with Rust, the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130. `cargo test` runs the tests, `node tests/web.mjs` compares the
+program with the WASM. The parts are `net-core` (the model), `net-parse`, `net-verify` (routes, packet sets, checks), `net-render`, `net-cli` and `net-wasm`.
+Packet sets are binary decision diagrams from [relib-bdd](https://crates.io/crates/relib-bdd), over the addresses, ports, protocol, connection state
+and interface.
+
+## How well it works
+
+- 64 small networks in `fixtures/` were worked out by hand from the documentation of the protocols and tools. All of them get the expected answer.
+- A second, simple program in `crates/net-verify/tests/oracle.rs` sends single packets through random networks with filters, NAT and routes.
+  In 20,000 networks and about 2.4 million packets, it and the packet sets never disagreed. (`ORACLE_ROUNDS=20000 cargo test --release -p net-verify`)
+- The program, the WASM and the npm package give the same answers on all fixtures and examples.
+
+It has not been compared with real routers, with a running `iptables` or with Batfish. Both the checker and the simple program could share a wrong idea of
+what a rule means. If it is wrong about one of your configurations, please [send it](CONTRIBUTING.md).
+
+## Benchmarks
+
+Medians on Windows 11 with a Ryzen 5 2600. "Program" is a whole run of the command line, with starting up and reading the file. "WASM" is
+the browser version, already loaded, in Node 24.
+
+| | Program | WASM |
+|---|---:|---:|
+| Start up, and print the language | 15.5 ms |  |
+| Office: 1 firewall, 4 assertions | 20.6 ms | 5.9 ms |
+| iptables, 100 rules | 104.5 ms | 200.1 ms |
+| iptables, 1,000 rules | 1046.0 ms | 2236.6 ms |
+| iptables, 5,000 rules | 5225.3 ms | 10715.4 ms |
+| iptables, 1,000 rules, one more: what changes? | 2117.5 ms | 4415.8 ms |
+| OSPF ring, 10 routers, 20 assertions | 52.3 ms | 41.3 ms |
+| OSPF ring, 50 routers, 100 assertions | 1070.3 ms | 1066.7 ms |
+| Kubernetes, 49 policies | 26.3 ms | 10.5 ms |
+| Size on disk (Windows) | 1.78 MB | 0.86 MB, 281 KB compressed |
+
+Run `node bench/bench.mjs` after building. It also checks that no result has changed; every sample is in `bench/results.json`. The networks are made by
+`bench/inputs.mjs`. The rules are random hosts and small networks, which is hard on this method: rules for ranges and ports go quicker.
+
+## License
+
+MIT. The pictures contain a part of the font Roboto, under the Apache License 2.0 (see [docs/ROBOTO.md](docs/ROBOTO.md)). To help, see
+[CONTRIBUTING.md](CONTRIBUTING.md).

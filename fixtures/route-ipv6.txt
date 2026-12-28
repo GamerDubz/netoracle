@@ -1,0 +1,14 @@
+The same as for IPv4, with a link of its own.
+-- a.net --
+router r1 lan=fd00:1::1/64 up=fd00:ff::1/64
+router r2 lan=fd00:2::1/64 up=fd00:ff::2/64
+host a fd00:1::5/64 gw fd00:1::1
+host b fd00:2::5/64 gw fd00:2::1
+r1 | route fd00:2::/64 via fd00:ff::2
+r2 | route fd00:1::/64 via fd00:ff::1
+r2 | forward allow tcp/443 fd00:1::/64 -> b
+assert a -> b tcp/443 reachable
+assert a -> b tcp/22 blocked
+-- want --
+pass
+pass

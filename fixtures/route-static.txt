@@ -1,0 +1,14 @@
+Two routers, with routes both ways.
+-- a.net --
+router r1 lan=10.0.1.1/24 up=172.16.0.1/30
+router r2 lan=10.0.2.1/24 up=172.16.0.2/30
+host a 10.0.1.5/24 gw 10.0.1.1
+host b 10.0.2.5/24 gw 10.0.2.1
+r1 | route 10.0.2.0/24 via 172.16.0.2
+r2 | route 10.0.1.0/24 via 172.16.0.1
+assert a -> b reachable via r2
+assert b -> a reachable via r1
+-- want --
+pass
+pass
+trace tcp 10.0.1.5 10.0.2.5 80 = accepted by b

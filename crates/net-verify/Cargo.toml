@@ -1,0 +1,16 @@
+[package]
+name = "net-verify"
+description = "Symbolic packet-flow verification for netoracle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+net-core.workspace = true
+ipnet.workspace = true
+prefix-trie.workspace = true
+relib-bdd.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+net-parse.workspace = true

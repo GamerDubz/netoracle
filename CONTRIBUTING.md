@@ -1,0 +1,24 @@
+# Contributing
+
+The most useful thing to send is a configuration it judged wrongly: the smallest one that shows it, what it said, and what really happens. Replace addresses, names and keys first: issues are public.
+
+To change the code you need Rust 1.90 or newer with the `wasm32-unknown-unknown` target, `cargo install wasm-bindgen-cli --version 0.2.130`, Node 24 and bash (Git Bash on Windows).
+
+```
+bash build.sh                                   # the WASM, then the program that holds it
+cargo fmt
+cargo test
+cargo clippy --all-targets --workspace -- -D warnings
+node tests/web.mjs                              # the program and the WASM must say the same
+bash tests/npm.sh                               # the npm package
+npm ci --prefix tests && node tests/mcp.mjs     # the MCP server, with the official clients
+node bench/bench.mjs                            # speed, and whether any result changed
+```
+
+- A bug fix comes with a fixture that fails without it. The expected answer comes from the documentation of the protocol or tool, not from this program.
+- When netoracle does not understand something, it must say so. It must never guess quietly.
+- The program stays under 2.5 MB, `spec` under 800 tokens, and there are four MCP tools. New dependencies need a good reason.
+- `web/netoracle.js`, `web/netoracle_bg.wasm` and `web/netoracle_bg.wasm.gz` are part of the repository, so that `cargo install` works. Commit them when `build.sh` changes them.
+- `AGENTS.md` says which source file does what.
+
+By contributing you agree that your work is under the MIT license.

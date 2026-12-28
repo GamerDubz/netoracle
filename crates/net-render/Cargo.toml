@@ -1,0 +1,16 @@
+[package]
+name = "net-render"
+description = "Draws packet flows as SVG and PNG without a GPU"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["png"]
+png = ["dep:tiny-skia", "dep:ttf-parser"]
+
+[dependencies]
+net-core.workspace = true
+net-verify.workspace = true
+tiny-skia = { version = "0.12", optional = true }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"], optional = true }

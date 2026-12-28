@@ -1,0 +1,5 @@
+# Check together with the policies: netoracle eval examples/shop.yaml examples/shop.net
+assert shop/front -> shop/api tcp/8080 reachable
+assert shop/api -> shop/db tcp/5432 reachable
+# The policy allows the whole namespace, not only the api.
+assert shop/front -> shop/db blocked

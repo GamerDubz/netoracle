@@ -1,0 +1,16 @@
+r1 only takes 10.2.1.0/24 from r2, so 10.2.2.0/24 stays unknown.
+-- a.net --
+router r1 lan=10.1.0.1/24 up=192.0.2.1/30
+router r2 x=10.2.1.1/24 y=10.2.2.1/24 up=192.0.2.2/30
+r1 | bgp 65001 10.1.0.0/24
+   | peer 192.0.2.2 65002 in 10.2.1.0/24
+r2 | bgp 65002 10.2.1.0/24,10.2.2.0/24
+   | peer 192.0.2.1 65001
+host a 10.1.0.5/24 gw 10.1.0.1
+host x 10.2.1.5/24 gw 10.2.1.1
+host y 10.2.2.5/24 gw 10.2.2.1
+assert a -> x reachable
+assert a -> y blocked
+-- want --
+pass
+pass

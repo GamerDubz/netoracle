@@ -1,0 +1,10 @@
+One address cannot be both.
+-- fw.nft --
+table ip filter {
+	chain input {
+		type filter hook input priority 0; policy drop;
+		ip saddr 10.0.0.1 ip saddr 10.0.0.2 tcp dport 22 accept
+	}
+}
+-- want --
+finding: never-matches fw.nft:4

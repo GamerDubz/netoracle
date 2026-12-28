@@ -1,0 +1,15 @@
+r2 does not know where 10.0.1.0/24 is, so requests arrive and answers do not. r2 has no route at all for the
+answer, and r1 gives r2 only packets for its own subnet, so there is no black hole to report.
+-- a.net --
+router r1 lan=10.0.1.1/24 up=172.16.0.1/30
+router r2 lan=10.0.2.1/24 up=172.16.0.2/30
+host a 10.0.1.5/24 gw 10.0.1.1
+host b 10.0.2.5/24 gw 10.0.2.1
+r1 | route 10.0.2.0/24 via 172.16.0.2
+assert a -> b tcp/80 reachable oneway
+assert a -> b tcp/80 reachable
+assert b -> a blocked
+-- want --
+pass
+fail: reply is lost
+pass

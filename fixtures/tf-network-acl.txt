@@ -1,0 +1,24 @@
+A state file. The group allows 443, but the network ACL is stateless and lets only 443 out, so the answers, which go
+to high ports, are lost.
+-- state.json --
+{"format_version":"1.0","terraform_version":"1.9.5","values":{"root_module":{"resources":[
+{"address":"aws_vpc.v","mode":"managed","type":"aws_vpc","name":"v","values":{"id":"vpc-1","cidr_block":"10.0.0.0/16"}},
+{"address":"aws_subnet.s","mode":"managed","type":"aws_subnet","name":"s","values":{"id":"subnet-1","vpc_id":"vpc-1","cidr_block":"10.0.1.0/24","map_public_ip_on_launch":true}},
+{"address":"aws_internet_gateway.g","mode":"managed","type":"aws_internet_gateway","name":"g","values":{"id":"igw-1","vpc_id":"vpc-1"}},
+{"address":"aws_route_table.t","mode":"managed","type":"aws_route_table","name":"t","values":{"id":"rtb-1","vpc_id":"vpc-1","route":[{"cidr_block":"0.0.0.0/0","gateway_id":"igw-1"}]}},
+{"address":"aws_route_table_association.a","mode":"managed","type":"aws_route_table_association","name":"a","values":{"id":"rtbassoc-1","route_table_id":"rtb-1","subnet_id":"subnet-1"}},
+{"address":"aws_network_acl.n","mode":"managed","type":"aws_network_acl","name":"n","values":{"id":"acl-1","vpc_id":"vpc-1","subnet_ids":["subnet-1"],
+ "ingress":[{"rule_no":100,"action":"allow","protocol":"6","cidr_block":"0.0.0.0/0","from_port":443,"to_port":443}],
+ "egress":[{"rule_no":100,"action":"allow","protocol":"6","cidr_block":"0.0.0.0/0","from_port":443,"to_port":443}]}},
+{"address":"aws_security_group.w","mode":"managed","type":"aws_security_group","name":"w","values":{"id":"sg-1","vpc_id":"vpc-1",
+ "ingress":[{"cidr_blocks":["0.0.0.0/0"],"from_port":443,"to_port":443,"protocol":"tcp","security_groups":[],"self":false}],"egress":[]}},
+{"address":"aws_instance.w","mode":"managed","type":"aws_instance","name":"w","values":{"id":"i-1","subnet_id":"subnet-1","private_ip":"10.0.1.20","public_ip":"198.51.100.20","vpc_security_group_ids":["sg-1"]}}
+]}}}
+-- a.net --
+assert internet -> aws_instance.w tcp/443 reachable oneway
+assert internet -> aws_instance.w tcp/443 reachable
+assert internet -> 198.51.100.20 tcp/80 blocked
+-- want --
+pass
+fail: reply is lost
+pass

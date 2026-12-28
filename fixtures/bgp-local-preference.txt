@@ -1,0 +1,19 @@
+A higher preference beats the shorter path.
+-- a.net --
+router r1 lan=10.1.0.1/16 a=192.0.2.1/30 b=192.0.2.5/30
+router r2 a=192.0.2.6/30 b=192.0.2.9/30
+router r3 lan=10.3.0.1/16 a=192.0.2.2/30 b=192.0.2.10/30
+r1 | bgp 65001 10.1.0.0/16
+   | peer 192.0.2.2 65003
+   | peer 192.0.2.6 65002 pref 200
+r2 | bgp 65002
+   | peer 192.0.2.5 65001
+   | peer 192.0.2.10 65003
+r3 | bgp 65003 10.3.0.0/16
+   | peer 192.0.2.1 65001
+   | peer 192.0.2.9 65002
+host a 10.1.0.5/16 gw 10.1.0.1
+host b 10.3.0.5/16 gw 10.3.0.1
+assert a -> b reachable via r2
+-- want --
+pass

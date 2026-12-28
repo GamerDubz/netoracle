@@ -1,0 +1,10 @@
+A group on its own, without machines: SSH from everywhere is still worth a warning. 443 is not.
+-- state.json --
+{"format_version":"1.0","terraform_version":"1.9.5","values":{"root_module":{"resources":[
+{"address":"aws_security_group.a","mode":"managed","type":"aws_security_group","name":"a","values":{"id":"sg-1",
+ "ingress":[{"cidr_blocks":["0.0.0.0/0"],"from_port":22,"to_port":22,"protocol":"tcp","security_groups":[],"self":false},
+ {"cidr_blocks":["0.0.0.0/0"],"from_port":443,"to_port":443,"protocol":"tcp","security_groups":[],"self":false},
+ {"cidr_blocks":["10.0.0.0/8"],"from_port":3306,"to_port":3306,"protocol":"tcp","security_groups":[],"self":false}],"egress":[]}}
+]}}}
+-- want --
+finding: open-to-world

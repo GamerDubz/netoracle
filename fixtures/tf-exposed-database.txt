@@ -1,0 +1,14 @@
+A database that is publicly accessible, with a group open to the world.
+-- state.json --
+{"format_version":"1.0","terraform_version":"1.9.5","values":{"root_module":{"resources":[
+{"address":"aws_vpc.v","mode":"managed","type":"aws_vpc","name":"v","values":{"id":"vpc-1","cidr_block":"10.0.0.0/16"}},
+{"address":"aws_subnet.s","mode":"managed","type":"aws_subnet","name":"s","values":{"id":"subnet-1","vpc_id":"vpc-1","cidr_block":"10.0.1.0/24","map_public_ip_on_launch":false}},
+{"address":"aws_internet_gateway.g","mode":"managed","type":"aws_internet_gateway","name":"g","values":{"id":"igw-1","vpc_id":"vpc-1"}},
+{"address":"aws_default_route_table.t","mode":"managed","type":"aws_default_route_table","name":"t","values":{"id":"rtb-1","vpc_id":"vpc-1","route":[{"cidr_block":"0.0.0.0/0","gateway_id":"igw-1"}]}},
+{"address":"aws_db_subnet_group.d","mode":"managed","type":"aws_db_subnet_group","name":"d","values":{"id":"dbs","name":"dbs","subnet_ids":["subnet-1"]}},
+{"address":"aws_security_group.d","mode":"managed","type":"aws_security_group","name":"d","values":{"id":"sg-1","vpc_id":"vpc-1",
+ "ingress":[{"cidr_blocks":["0.0.0.0/0"],"from_port":5432,"to_port":5432,"protocol":"tcp","security_groups":[],"self":false}],"egress":[]}},
+{"address":"aws_db_instance.d","mode":"managed","type":"aws_db_instance","name":"d","values":{"id":"db-1","db_subnet_group_name":"dbs","publicly_accessible":true,"vpc_security_group_ids":["sg-1"]}}
+]}}}
+-- want --
+finding: exposed

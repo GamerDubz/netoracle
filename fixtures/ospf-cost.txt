@@ -1,0 +1,13 @@
+The direct link costs 100, the way through r3 costs 10 + 10.
+-- a.net --
+router r1 lan=10.0.1.1/24 d=172.16.0.1/30 t=172.16.0.5/30
+router r2 lan=10.0.2.1/24 d=172.16.0.2/30 t=172.16.0.9/30
+router r3 a=172.16.0.6/30 b=172.16.0.10/30
+r1 | ospf 0 lan:1,d:100,t:10
+r2 | ospf 0 lan:1,d:100,t:10
+r3 | ospf 0 a:10,b:10
+host a 10.0.1.5/24 gw 10.0.1.1
+host b 10.0.2.5/24 gw 10.0.2.1
+assert a -> b reachable via r3
+-- want --
+pass

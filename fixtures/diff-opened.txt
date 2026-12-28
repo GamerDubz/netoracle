@@ -1,0 +1,17 @@
+The new rule was meant for the office, but `any` includes the internet.
+-- old.net --
+cloud inet 203.0.113.1/24
+host web 203.0.113.10/24 gw 203.0.113.1
+web | input allow tcp/443 any -> any
+assert inet -> web tcp/443 reachable
+-- new.net --
+cloud inet 203.0.113.1/24
+host web 203.0.113.10/24 gw 203.0.113.1
+web | input allow tcp/443 any -> any
+    | input allow tcp/22 any -> any #@N
+assert inet -> web tcp/443 reachable
+-- want --
+pass
+allows: inet -> web tcp/22
+diff: not ok
+finding: exposed @N

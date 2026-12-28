@@ -1,0 +1,14 @@
+The deny takes port 80 from the range, but the rest of the allow still does something. Nothing is wrong.
+-- a.net --
+router r a=10.0.1.1/24 b=10.0.2.1/24
+host x 10.0.1.5/24 gw 10.0.1.1
+host y 10.0.2.5/24 gw 10.0.2.1
+r | forward deny tcp/80 any -> y
+  | forward allow tcp/79-81 any -> y
+assert x -> y tcp/80 blocked
+assert x -> y tcp/79,81 reachable
+assert x -> y tcp/79-81 reachable
+-- want --
+pass
+pass
+fail: tcp/80 from

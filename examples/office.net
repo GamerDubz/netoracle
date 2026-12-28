@@ -1,0 +1,19 @@
+# A small office: a firewall between the internet, the staff and the servers.
+cloud inet 203.0.113.1/30
+router fw wan=203.0.113.2/30 staff=10.0.1.1/24 servers=10.0.2.1/24
+host web 10.0.2.10/24 gw 10.0.2.1
+host db 10.0.2.20/24 gw 10.0.2.1 sensitive
+host laptop 10.0.1.50/24 gw 10.0.1.1
+
+fw | route default via 203.0.113.1
+   | dnat tcp/443 any -> 203.0.113.2 to web:8443
+   | snat 10.0.0.0/8 -> any out wan to masquerade
+   | forward allow tcp/8443 any -> web
+   | forward allow tcp/5432 laptop -> db
+   | forward allow tcp/80,443 10.0.1.0/24 -> any out wan
+   | input default deny
+
+assert inet -> web tcp/443 reachable via fw
+assert inet -> db blocked
+assert laptop -> db tcp/5432 reachable
+assert laptop -> any tcp/443 reachable

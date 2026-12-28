@@ -1,0 +1,19 @@
+[package]
+name = "net-wasm"
+description = "netoracle for browsers and Node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+net-core.workspace = true
+net-parse.workspace = true
+net-verify.workspace = true
+net-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The version of the wasm-bindgen program must be the same.
+wasm-bindgen = "=0.2.130"
