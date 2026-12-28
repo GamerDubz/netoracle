@@ -1,0 +1,14 @@
+{
+  "name": "netoracle",
+  "description": "Verify firewall, routing and cloud network configurations for every possible packet.",
+  "owner": {
+    "name": "GamerDubz"
+  },
+  "plugins": [
+    {
+      "name": "netoracle",
+      "source": "./",
+      "description": "Verify firewall, routing and cloud network configurations for every possible packet."
+    }
+  ]
+}

@@ -58,6 +58,12 @@ pub fn diff(old: &str, new: &str) -> Result<String, String> {
     json(&net_verify::diff(&load(old)?, &load(new)?))
 }
 
+/// The same JSON as `netoracle trace --json` with a list of packets, one in each line.
+#[wasm_bindgen]
+pub fn trace(input: &str, packets: &str) -> Result<String, String> {
+    json(&net_verify::traces(&load(input)?, packets)?)
+}
+
 /// An SVG picture; with `old`, of what changed since then. `list` adds the title and the results.
 #[wasm_bindgen]
 pub fn render(input: &str, old: Option<String>, list: bool) -> Result<String, String> {

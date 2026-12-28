@@ -835,13 +835,38 @@ pub struct Trace {
     pub ends: Vec<TraceEnd>,
 }
 
+/// Reads `tcp SOURCE DESTINATION PORT [SOURCE PORT]`.
+pub fn packet(s: &str) -> Result<Packet, String> {
+    let w: Vec<&str> = s.split_whitespace().collect();
+    let usage = "a packet is written \"tcp SOURCE DESTINATION PORT\"";
+    let [proto, src, dst, ports @ ..] = &w[..] else { return Err(usage.into()) };
+    let port = |i: usize, or: u16| ports.get(i).map_or(Ok(or), |p| p.parse().map_err(|_| usage.to_string()));
+    let ip = |s: &str| s.parse().map_err(|_| format!("`{s}` is not an address"));
+    let proto = proto_number(proto).ok_or(usage)?;
+    let p = Packet { src: ip(src)?, dst: ip(dst)?, proto, dport: port(0, 0)?, sport: port(1, 50000)? };
+    if p.src.is_ipv4() != p.dst.is_ipv4() { Err("the two addresses are of different families".into()) } else { Ok(p) }
+}
+
+/// Follows each packet of a list, one in a line. Routes and chains are prepared only once.
+pub fn traces(net: &Network, list: &str) -> Result<Vec<Trace>, String> {
+    let mut e = Engine::new(net);
+    let mut out = vec![];
+    for (i, l) in list.lines().map(str::trim).enumerate().filter(|l| !l.1.is_empty() && !l.1.starts_with('#')) {
+        let one = packet(l).and_then(|p| follow(&mut e, &p));
+        out.push(one.map_err(|m| if list.trim().contains('\n') { format!("packet {}: {m}", i + 1) } else { m })?);
+    }
+    if out.is_empty() { Err("there is no packet to follow".into()) } else { Ok(out) }
+}
+
 /// Follows one packet, step by step.
 pub fn trace(net: &Network, p: &Packet) -> Result<Trace, String> {
-    let mut e = Engine::new(net);
-    let from = sources(&mut e, &Endpoint::Nets(vec![p.src.into()]))
-        .into_iter()
-        .next()
-        .ok_or("no node or subnet has the source address")?;
+    follow(&mut Engine::new(net), p)
+}
+
+fn follow(e: &mut Engine, p: &Packet) -> Result<Trace, String> {
+    let net = e.net;
+    let from =
+        sources(e, &Endpoint::Nets(vec![p.src.into()])).into_iter().next().ok_or("no node or subnet has the source address")?;
     let ends = e.explain(from.0, p);
     let mut out = vec![];
     for x in ends.into_iter().filter(|x| x.fate != Fate::Unsent) {
@@ -853,7 +878,7 @@ pub fn trace(net: &Network, p: &Packet) -> Result<Trace, String> {
             let packet = e.sp.pick(h.cur_in).map(|p| p.to_string()).unwrap_or_default();
             hops.push(TraceHop { node: node.name.clone(), iif: name(h.iif), oif: name(h.oif), packet, rules });
         }
-        out.push(TraceEnd { delivered: x.fate.delivered(), result: e.fate_text(&x.fate), rule: rule_ref(&e, &x.fate), hops });
+        out.push(TraceEnd { delivered: x.fate.delivered(), result: e.fate_text(&x.fate), rule: rule_ref(e, &x.fate), hops });
     }
     Ok(Trace { packet: p.to_string(), from: e.start_name(from.0), ends: out })
 }

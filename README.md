@@ -33,6 +33,20 @@ Or run the WASM version with Node 20 or newer, without installing anything:
 npx -p https://github.com/GamerDubz/netoracle/releases/latest/download/netoracle-npm.tgz netoracle eval rules.v4
 ```
 
+### As a plugin for Claude Code or Codex
+
+The plugin has the MCP server and the skills that tell an agent how to work with it. It runs the npm package from the releases, so it needs Node 20 or newer and nothing else.
+
+```
+claude plugin marketplace add GamerDubz/netoracle
+claude plugin install netoracle@netoracle
+```
+
+```
+codex plugin marketplace add GamerDubz/netoracle
+codex plugin add netoracle@netoracle
+```
+
 ## Try it
 
 ```
@@ -95,6 +109,7 @@ has settled. A Kubernetes network plugin that ignores policies will still ignore
 netoracle eval FILE...                  check; several files make one network
 netoracle diff OLD NEW                  what a change opens and closes
 netoracle trace FILE... --packet "tcp 10.0.1.50 10.0.2.20 5432"
+netoracle trace FILE... --packet @LIST   many packets, one in each line of LIST
 netoracle render FILE... -o net.png     draw it, as .svg or .png; --diff OLD NEW draws a change
 netoracle serve                         the web page, on this computer
 netoracle spec                          the language and the JSON output
@@ -107,8 +122,10 @@ iptables-save > now.v4
 netoracle diff --strict now.v4 new.v4 && iptables-restore new.v4
 ```
 
-**For AI agents:** `claude mcp add netoracle -- /path/to/netoracle mcp`. Tools: `spec`, `verify`, `diff` and `render`; together they take 303 tokens of
+**For AI agents:** `claude mcp add netoracle -- /path/to/netoracle mcp`. Tools: `spec`, `verify`, `diff` and `render`; together they take 405 tokens of
 context, and the language 649 (counted with `o200k_base`). [skills/netoracle/SKILL.md](skills/netoracle/SKILL.md) tells an agent how to use them.
+A configuration is sent once: `verify` gives it an id, and `{"config": "@1", "change": "-old line\n+new line"}` tries a change, or several at once, and answers
+with only what is different. `packets` follows single packets hop by hop.
 
 **On a website:** put the folder `web` on any static host. Files are checked in the browser.
 The local server reports its app name, version, and readiness at `GET /health`.
@@ -128,9 +145,10 @@ and interface.
 - A second, simple program in `crates/net-verify/tests/oracle.rs` sends single packets through random networks with filters, NAT and routes.
   In 20,000 networks and about 2.4 million packets, it and the packet sets never disagreed. (`ORACLE_ROUNDS=20000 cargo test --release -p netoracle-verify`)
 - The program, the WASM and the npm package give the same answers on all fixtures and examples.
+- Both of these could share a wrong idea of what a rule means, so CI also asks Linux: `tests/firewall.py` loads random rules into the kernel with `nft`, `iptables`,
+  `ip6tables` and the older `iptables-legacy`, sends real packets through it, and compares where each one comes out and how it was translated.
 
-It has not been compared with real routers, with a running `iptables` or with Batfish. Both the checker and the simple program could share a wrong idea of
-what a rule means. If it is wrong about one of your configurations, please [send it](CONTRIBUTING.md).
+It has not been compared with real routers, with Kubernetes network plugins, with AWS or with Batfish. The kernel test covers the first packet of a connection, not the replies. If it is wrong about one of your configurations, please [send it](CONTRIBUTING.md).
 
 ## Benchmarks
 
@@ -139,16 +157,16 @@ the browser version, already loaded, in Node 24.
 
 | | Program | WASM |
 |---|---:|---:|
-| Start up, and print the language | 15.5 ms |  |
-| Office: 1 firewall, 4 assertions | 20.6 ms | 5.9 ms |
-| iptables, 100 rules | 104.5 ms | 200.1 ms |
-| iptables, 1,000 rules | 1046.0 ms | 2236.6 ms |
-| iptables, 5,000 rules | 5225.3 ms | 10715.4 ms |
-| iptables, 1,000 rules, one more: what changes? | 2117.5 ms | 4415.8 ms |
-| OSPF ring, 10 routers, 20 assertions | 52.3 ms | 41.3 ms |
-| OSPF ring, 50 routers, 100 assertions | 1070.3 ms | 1066.7 ms |
-| Kubernetes, 49 policies | 26.3 ms | 10.5 ms |
-| Size on disk (Windows) | 1.78 MB | 0.86 MB, 281 KB compressed |
+| Start up, and print the language | 14.2 ms |  |
+| Office: 1 firewall, 4 assertions | 18.5 ms | 5.0 ms |
+| iptables, 100 rules | 89.9 ms | 170.1 ms |
+| iptables, 1,000 rules | 788.3 ms | 1691.0 ms |
+| iptables, 5,000 rules | 4237.1 ms | 8808.1 ms |
+| iptables, 1,000 rules, one more: what changes? | 1631.4 ms | 3467.5 ms |
+| OSPF ring, 10 routers, 20 assertions | 39.3 ms | 29.9 ms |
+| OSPF ring, 50 routers, 100 assertions | 822.1 ms | 862.8 ms |
+| Kubernetes, 49 policies | 22.6 ms | 9.0 ms |
+| Size on disk (Windows) | 1.72 MiB | 0.83 MiB, 279 KiB compressed |
 
 Run `node bench/bench.mjs` after building. It also checks that no result has changed; every sample is in `bench/results.json`. The networks are made by
 `bench/inputs.mjs`. The rules are random hosts and small networks, which is hard on this method: rules for ranges and ports go quicker.

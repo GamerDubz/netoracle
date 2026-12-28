@@ -1,7 +1,8 @@
 //! The same functions as tools for AI agents.
 
 use crate::rpc::{Content, Tool};
-use net_verify::{Options, check, diff};
+use crate::session::Session;
+use net_verify::diff;
 use serde_json::Value;
 
 const TOOLS: &[Tool] = &[
@@ -13,47 +14,48 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "verify",
         about: "Prove or refute the assertions in a network configuration, and find shadowed rules, exposures, loops and black holes. Reads net-pipe, iptables-save, nftables, Kubernetes YAML and terraform show -json.",
-        args: &[("config", "Configuration text, or file paths separated by commas", true)],
+        args: &[
+            ("config", "Configuration text, or file paths separated by commas, or the id of an earlier result, such as @1", true),
+            (
+                "change",
+                "Try a change without sending or writing it all: -lines to take out and +lines to put in, like a patch, with ` ` lines around them if needed. Separate changes to compare with a line ===. Each returns an id and its diff",
+                false,
+            ),
+            ("packets", "Only follow these packets, one per line: tcp SOURCE DESTINATION PORT", false),
+        ],
     },
     Tool {
         name: "diff",
         about: "Which packets a change newly allows or blocks, and which assertions it breaks. Use it before applying a change; keep the old configuration when ok is false.",
-        args: &[("old", "Text or paths of the configuration in use", true), ("new", "Text or paths of the changed one", true)],
+        args: &[("old", "Text, paths or id of the configuration in use", true), ("new", "The same of the changed one", true)],
     },
     Tool {
         name: "render",
         about: "Draw the network: green allowed, red exposed, amber blocked.",
         args: &[
-            ("config", "Text or paths", true),
+            ("config", "Text, paths or id", true),
             ("old", "Draw what changed since this one", false),
             ("out", "Write to this .svg or .png file instead of returning a picture", false),
         ],
     },
 ];
 
-/// Text has line breaks or spaces that no list of paths has; a path names a file.
-fn config(s: &str) -> Result<net_core::Network, String> {
-    let s = s.trim();
-    let paths: Vec<String> = s.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
-    if !s.contains('\n') && !paths.is_empty() && paths.iter().all(|p| std::path::Path::new(p).is_file()) {
-        return crate::load(&paths);
-    }
-    if !s.contains('\n') && !s.contains(' ') {
-        return Err(format!("there is no file `{s}`"));
-    }
-    net_parse::parse(&[(String::new(), s.into())], &crate::read)
-        .map_err(|l| l.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n"))
-}
-
 fn json(v: &impl serde::Serialize) -> Result<Content, String> {
     serde_json::to_string(v).map(Content::Text).map_err(|e| e.to_string())
 }
 
-fn render(a: &Value) -> Result<Content, String> {
-    let net = config(a["config"].as_str().unwrap_or(""))?;
+fn render(a: &Value, s: &mut Session) -> Result<Content, String> {
+    let i = s.open(a["config"].as_str().unwrap_or(""))?;
     let scene = match a["old"].as_str() {
-        Some(old) => net_render::changes(&net, &diff(&config(old)?, &net)),
-        None => net_render::report(&net, &check(&net, Options::default())),
+        Some(old) => {
+            let o = s.open(old)?;
+            let (old, new) = (s.get(o)?, s.get(i)?);
+            net_render::changes(&new.net, &diff(&old.net, &new.net))
+        }
+        None => {
+            let h = s.get(i)?;
+            net_render::report(&h.net, h.report())
+        }
     };
     if let Some(f) = a["out"].as_str() {
         // Only pictures, so that nothing else can be overwritten by mistake.
@@ -67,13 +69,18 @@ fn render(a: &Value) -> Result<Content, String> {
 }
 
 pub fn serve() -> Result<(), String> {
+    let session = std::cell::RefCell::new(Session::default());
     crate::rpc::serve("netoracle", TOOLS, &|name, a| {
         let arg = |k: &str| a[k].as_str().unwrap_or("");
+        let s = &mut *session.borrow_mut();
         match name {
             "spec" => Ok(Content::Text(net_parse::SPEC.into())),
-            "verify" => json(&check(&config(arg("config"))?, Options::default())),
-            "diff" => json(&diff(&config(arg("old"))?, &config(arg("new"))?)),
-            _ => render(a),
+            "verify" => json(&s.verify(arg("config"), arg("change"), arg("packets"))?),
+            "diff" => {
+                let (old, new) = (s.open(arg("old"))?, s.open(arg("new"))?);
+                json(&diff(&s.get(old)?.net, &s.get(new)?.net))
+            }
+            _ => render(a, s),
         }
     })
 }

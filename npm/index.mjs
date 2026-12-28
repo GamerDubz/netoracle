@@ -10,5 +10,7 @@ export const version = wasm.version;
 export const verify = files => JSON.parse(wasm.verify(text(files)));
 /** What `netoracle diff --json` prints, as an object. */
 export const diff = (old, now) => JSON.parse(wasm.diff(text(old), text(now)));
+/** The way of each packet, such as 'tcp 10.0.1.5 10.0.2.9 443', one in each line. Gives a list. */
+export const trace = (files, packets) => JSON.parse(wasm.trace(text(files), packets));
 /** An SVG picture of the network; with `old`, of what changed since then. */
 export const render = (files, old) => wasm.render(text(files), old === undefined ? undefined : text(old), true);

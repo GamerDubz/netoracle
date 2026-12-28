@@ -29,6 +29,12 @@ const cases = [
 ];
 const page = a => (a[0] === 'spec' ? undefined : a[0] === 'diff' ? () => diff(one(a[2]), one(a[3])) : () => verify(one(a[2])));
 
+// For bench/guard.py.
+if (args.includes('--list')) {
+  console.log(JSON.stringify({ cwd: dir, cases: cases.map(([name, args]) => ({ name, args, exit: 0 })) }));
+  process.exit(0);
+}
+
 const middle = l => l.toSorted((a, b) => a - b)[l.length >> 1];
 const timed = f => { const t = performance.now(); const out = f(); return [performance.now() - t, out]; };
 const record = root + 'bench/results.json';

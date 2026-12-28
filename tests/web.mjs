@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { initSync, verify, diff, render, spec } from '../web/netoracle.js';
+import { initSync, verify, diff, render, spec, trace } from '../web/netoracle.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const exe = root + 'target/release/netoracle' + (process.platform === 'win32' ? '.exe' : '');
@@ -47,6 +47,11 @@ for (const [name, text] of cases) {
     same(name, () => native('render', ...names), () => render(JSON.stringify(files), undefined, true));
   }
 }
+const office = readFileSync(root + 'examples/office.net', 'utf8'), packets = 'tcp 10.0.1.50 10.0.2.20 5432\ntcp 198.51.100.7 203.0.113.2 443\n# a comment\nudp 10.0.1.50 10.0.2.20 53\n';
+writeFileSync(dir + 'office.net', office);
+writeFileSync(dir + 'packets', packets);
+same('trace', () => native('trace', '--json', 'office.net', '--packet', '@packets'), () => trace(office, packets));
+same('trace', () => native('trace', 'office.net', '--packet', 'tcp 10.0.1.50 10.0.2.20 x'), () => trace(office, 'tcp 10.0.1.50 10.0.2.20 x'));
 same('spec', () => native('spec'), spec);
 rmSync(dir, { recursive: true, force: true });
 console.log(`WASM: ${n} answers are the same as the program's`);

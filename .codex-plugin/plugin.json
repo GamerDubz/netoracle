@@ -1,0 +1,24 @@
+{
+  "name": "netoracle",
+  "version": "1.1.0",
+  "description": "Verify firewall, routing and cloud network configurations for every possible packet.",
+  "author": {
+    "name": "GamerDubz"
+  },
+  "repository": "https://github.com/GamerDubz/netoracle",
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "NetOracle",
+    "shortDescription": "Proves what can reach what",
+    "longDescription": "Checks iptables, nftables, Kubernetes NetworkPolicy, Terraform security groups and routing without running them, and shows a packet for every rule that does not hold.",
+    "developerName": "GamerDubz",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/GamerDubz/netoracle"
+  }
+}

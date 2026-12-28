@@ -7,5 +7,5 @@ pub mod route;
 pub mod sim;
 pub mod space;
 
-pub use checks::{Check, Options, Report, Trace, TraceEnd, TraceHop, check, trace};
+pub use checks::{Check, Options, Report, Trace, TraceEnd, TraceHop, check, packet, trace, traces};
 pub use diff::{Change, Diff, diff};

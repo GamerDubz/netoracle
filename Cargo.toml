@@ -37,17 +37,17 @@ default-members = [".", "crates/net-core", "crates/net-parse", "crates/net-verif
 resolver = "3"
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.90"
 repository = "https://github.com/GamerDubz/netoracle"
 
 [workspace.dependencies]
-net-core = { package = "netoracle-core", version = "=1.0.0", path = "crates/net-core" }
-net-parse = { package = "netoracle-parse", version = "=1.0.0", path = "crates/net-parse" }
-net-verify = { package = "netoracle-verify", version = "=1.0.0", path = "crates/net-verify" }
-net-render = { package = "netoracle-render", version = "=1.0.0", path = "crates/net-render", default-features = false }
+net-core = { package = "netoracle-core", version = "=1.1.0", path = "crates/net-core" }
+net-parse = { package = "netoracle-parse", version = "=1.1.0", path = "crates/net-parse" }
+net-verify = { package = "netoracle-verify", version = "=1.1.0", path = "crates/net-verify" }
+net-render = { package = "netoracle-render", version = "=1.1.0", path = "crates/net-render", default-features = false }
 ipnet = "2.12"
 prefix-trie = "0.10.2"
 relib-bdd = "0.14.1"

@@ -20,14 +20,26 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
       - run: cargo install --locked wasm-bindgen-cli --version 0.2.130
       - run: bash build.sh
+      - name: The sizes must stay under the limits in bench/limits.json
+        run: $(command -v python || command -v python3) bench/guard.py --size
       - name: The program must stay under 2.5 MB
         run: bash tests/size.sh target/release 2500000
       - run: cargo test
       - run: cargo clippy --all-targets --workspace -- -D warnings
       - run: cargo fmt --check
       - run: node tests/web.mjs
+      - run: node tests/plugin.mjs
       - run: bash tests/npm.sh
       - run: npm ci --prefix tests && node tests/mcp.mjs
+  firewall:
+    # Real packets through the firewall of Linux, compared one by one.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build --release -p netoracle
+      - run: sudo apt-get install -y -q iptables nftables conntrack iproute2
+      - run: sudo python3 tests/firewall.py target/release/netoracle --rounds 150
   musl:
     strategy:
       matrix:

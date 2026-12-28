@@ -4,9 +4,10 @@
 mod http;
 mod mcp;
 mod rpc;
+mod session;
 
-use net_core::{Level, Network, proto_number};
-use net_verify::{Diff, Options, Report, check, diff, space::Packet};
+use net_core::{Level, Network};
+use net_verify::{Diff, Options, Report, check, diff};
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
@@ -15,7 +16,7 @@ netoracle checks routing, firewall and cloud network configurations without runn
 
   netoracle eval FILE...              check assertions and look for mistakes
   netoracle diff OLD NEW              which packets a change newly allows or blocks
-  netoracle trace FILE... --packet \"tcp 10.0.1.5 10.0.2.9 443\"
+  netoracle trace FILE... --packet \"tcp 10.0.1.5 10.0.2.9 443\"      or @FILE with one packet in each line
   netoracle render FILE... -o OUT     draw it, as .svg or .png; two files with --diff draw the change
   netoracle spec                      the net-pipe language and the JSON output
   netoracle mcp                       serve AI agents over standard input and output
@@ -65,15 +66,40 @@ pub fn read(path: &str) -> Result<String, String> {
     })
 }
 
+/// What a network was read from.
+#[derive(Clone, PartialEq)]
+pub struct Texts {
+    pub files: Vec<(String, String)>,
+    /// Files that a net-pipe text names, under the names that it uses.
+    pub named: Vec<(String, String)>,
+}
+
 /// Reads files; a file that another one names is looked for next to it.
-pub fn load(paths: &[String]) -> Result<Network, String> {
+pub fn load_texts(paths: &[String]) -> Result<(Network, Texts), String> {
     let files = paths.iter().map(|p| Ok((p.clone(), read(p)?))).collect::<Result<Vec<_>, String>>()?;
     let dirs: Vec<std::path::PathBuf> = paths.iter().filter_map(|p| std::path::Path::new(p).parent().map(Into::into)).collect();
-    let find = |name: &str| {
+    parse_texts(files, &|name: &str| {
         let near = dirs.iter().map(|d| d.join(name)).find(|p| p.is_file());
         read(&near.map_or(name.to_string(), |p| p.to_string_lossy().into_owned()))
-    };
-    net_parse::parse(&files, &find).map_err(|l| l.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n"))
+    })
+}
+
+pub fn parse_texts(files: Vec<(String, String)>, find: net_parse::Loader) -> Result<(Network, Texts), String> {
+    let named = std::cell::RefCell::new(vec![]);
+    let net = net_parse::parse(&files, &|n: &str| {
+        let t = find(n)?;
+        let one = (n.to_string(), t.clone());
+        if !named.borrow().contains(&one) {
+            named.borrow_mut().push(one);
+        }
+        Ok(t)
+    })
+    .map_err(|l| l.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n"))?;
+    Ok((net, Texts { files, named: named.into_inner() }))
+}
+
+fn load(paths: &[String]) -> Result<Network, String> {
+    load_texts(paths).map(|n| n.0)
 }
 
 /// The ending of the name says which kind of picture.
@@ -158,9 +184,15 @@ fn run(cmd: &str, mut a: pico_args::Arguments) -> Result<u8, String> {
         "trace" => {
             let net = some(&rest)?;
             let p = packet.ok_or("which packet? --packet \"tcp 10.0.1.5 10.0.2.9 443\"")?;
-            let t = net_verify::trace(&net, &parse_packet(&p)?)?;
-            emit(if json { line(serde_json::to_string(&t))? } else { trace_text(&t) })?;
-            Ok(if strict && t.ends.iter().any(|e| !e.delivered) { 3 } else { 0 })
+            // A list of packets lies in a file, one in a line.
+            let many = p.strip_prefix('@').map(read).transpose()?;
+            let l = net_verify::traces(&net, many.as_deref().unwrap_or(&p))?;
+            emit(match (&l[..], json) {
+                ([t], true) if many.is_none() => line(serde_json::to_string(t))?,
+                (_, true) => line(serde_json::to_string(&l))?,
+                _ => l.iter().map(trace_text).collect::<Vec<_>>().join("\n"),
+            })?;
+            Ok(if strict && l.iter().flat_map(|t| &t.ends).any(|e| !e.delivered) { 3 } else { 0 })
         }
         "serve" => {
             let at = rest.first().map_or("127.0.0.1:8094", |s| s);
@@ -170,18 +202,6 @@ fn run(cmd: &str, mut a: pico_args::Arguments) -> Result<u8, String> {
         "mcp" => mcp::serve().map(|()| 0),
         x => Err(format!("unknown command {x}; see netoracle --help")),
     }
-}
-
-/// `tcp SRC DST PORT [SOURCE PORT]`
-fn parse_packet(s: &str) -> Result<Packet, String> {
-    let w: Vec<&str> = s.split_whitespace().collect();
-    let usage = "a packet is written \"tcp SOURCE DESTINATION PORT\"";
-    let [proto, src, dst, ports @ ..] = &w[..] else { return Err(usage.into()) };
-    let port = |i: usize, or: u16| ports.get(i).map_or(Ok(or), |p| p.parse().map_err(|_| usage.to_string()));
-    let ip = |s: &str| s.parse().map_err(|_| format!("`{s}` is not an address"));
-    let proto = proto_number(proto).ok_or(usage)?;
-    let p = Packet { src: ip(src)?, dst: ip(dst)?, proto, dport: port(0, 0)?, sport: port(1, 50000)? };
-    if p.src.is_ipv4() != p.dst.is_ipv4() { Err("the two addresses are of different families".into()) } else { Ok(p) }
 }
 
 fn report_text(r: &Report) -> String {

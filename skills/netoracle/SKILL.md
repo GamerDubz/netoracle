@@ -16,7 +16,13 @@ Works through the command line, or through the MCP tools `spec`, `verify`, `diff
    to step 4, or drop the copy and keep the old configuration. Never apply a change that gave 3 without telling the user which packets it opens or closes.
 6. Exit code 2: the input could not be read. The message has the line and what was expected.
 
+With MCP, send a configuration once. `verify` gives it an `id` such as `@1`, which `verify`, `diff` and `render` take in place of the text:
+
+- `verify {config: "@1", change: "-old line\n+new line"}` tries a change and returns only what it opens, closes and breaks, with an id of its own. Nothing is written to disk.
+- Several changes with a line `===` between them are tried in one call. Compare the results, then make the best one in the file.
+- `verify {config: "@1", packets: "tcp SRC DST PORT\n..."}` follows packets hop by hop, one per line.
+
 - `eval --strict --json FILE...` checks one state. Each failed assertion has a `packet` that proves it, a `rule` with its line, and a `fix`.
-- `trace FILE... --packet "tcp SRC DST PORT"` shows one packet hop by hop.
+- `trace FILE... --packet "tcp SRC DST PORT"` shows one packet hop by hop, and `--packet @FILE` a list of them.
 - `render FILE... -o net.png` draws it for the user: green allowed, red exposed, amber blocked.
 - Do not weaken or delete an assertion to make a check pass. Ask the user when an assertion and the task contradict each other.
