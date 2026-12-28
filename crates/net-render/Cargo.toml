@@ -1,9 +1,15 @@
 [package]
-name = "net-render"
+name = "netoracle-render"
 description = "Draws packet flows as SVG and PNG without a GPU"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+# The font is under the Apache license.
+license = "MIT AND Apache-2.0"
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+name = "net_render"
 
 [features]
 default = ["png"]

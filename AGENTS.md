@@ -7,4 +7,4 @@ To use netoracle, read [skills/netoracle/SKILL.md](skills/netoracle/SKILL.md). T
 - `net-render` draws (`scene.rs` has the SVG and PNG output). `net-cli` is the command line, web server (`http.rs`) and MCP server (`mcp.rs`, `rpc.rs`). `net-wasm` is the browser version, `npm/` the package around it, `web/index.html` the page.
 - A fixture in `fixtures/` is a text file with `-- NAME --` before each input and `-- want --` before the expected result. `crates/net-verify/tests/fixtures.rs` says what `want` can hold. Work the answer out by hand; never copy what the program prints.
 - After a change: `bash build.sh`, `cargo fmt`, `cargo test`, `cargo clippy --all-targets --workspace -- -D warnings`, `node tests/web.mjs`, `bash tests/npm.sh`, `node bench/bench.mjs`; for the MCP server also `npm ci --prefix tests && node tests/mcp.mjs`.
-- A change to `sim.rs` or `space.rs` also needs `ORACLE_ROUNDS=20000 cargo test --release -p net-verify --test oracle`.
+- A change to `sim.rs` or `space.rs` also needs `ORACLE_ROUNDS=20000 cargo test --release -p netoracle-verify --test oracle`.

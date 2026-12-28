@@ -1,9 +1,14 @@
 [package]
-name = "net-core"
+name = "netoracle-core"
 description = "Canonical network model for netoracle"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+name = "net_core"
 
 [dependencies]
 ipnet.workspace = true

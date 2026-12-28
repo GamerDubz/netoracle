@@ -173,52 +173,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "net-core"
-version = "1.0.0"
-dependencies = [
- "ipnet",
- "serde",
-]
-
-[[package]]
-name = "net-parse"
-version = "1.0.0"
-dependencies = [
- "net-core",
- "serde_json",
- "yaml-rust2",
-]
-
-[[package]]
-name = "net-render"
-version = "1.0.0"
-dependencies = [
- "net-core",
- "net-verify",
- "tiny-skia",
- "ttf-parser",
-]
-
-[[package]]
-name = "net-verify"
-version = "1.0.0"
-dependencies = [
- "ipnet",
- "net-core",
- "net-parse",
- "prefix-trie",
- "relib-bdd",
- "serde",
-]
-
-[[package]]
 name = "net-wasm"
 version = "1.0.0"
 dependencies = [
- "net-core",
- "net-parse",
- "net-render",
- "net-verify",
+ "netoracle-core",
+ "netoracle-parse",
+ "netoracle-render",
+ "netoracle-verify",
  "serde",
  "serde_json",
  "wasm-bindgen",
@@ -228,13 +189,52 @@ dependencies = [
 name = "netoracle"
 version = "1.0.0"
 dependencies = [
- "net-core",
- "net-parse",
- "net-render",
- "net-verify",
+ "netoracle-core",
+ "netoracle-parse",
+ "netoracle-render",
+ "netoracle-verify",
  "pico-args",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "netoracle-core"
+version = "1.0.0"
+dependencies = [
+ "ipnet",
+ "serde",
+]
+
+[[package]]
+name = "netoracle-parse"
+version = "1.0.0"
+dependencies = [
+ "netoracle-core",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "netoracle-render"
+version = "1.0.0"
+dependencies = [
+ "netoracle-core",
+ "netoracle-verify",
+ "tiny-skia",
+ "ttf-parser",
+]
+
+[[package]]
+name = "netoracle-verify"
+version = "1.0.0"
+dependencies = [
+ "ipnet",
+ "netoracle-core",
+ "netoracle-parse",
+ "prefix-trie",
+ "relib-bdd",
+ "serde",
 ]
 
 [[package]]

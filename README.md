@@ -21,10 +21,10 @@ from every address and port. One small program, no Docker, no SMT solver, nothin
 ## Install
 
 Download the program for Windows, Linux or macOS from the [releases](https://github.com/GamerDubz/netoracle/releases), unpack it and run it.
-Or build it with Rust 1.90 or newer:
+Or install it from [crates.io](https://crates.io/crates/netoracle) with Rust 1.90 or newer:
 
 ```
-cargo install --git https://github.com/GamerDubz/netoracle netoracle
+cargo install netoracle
 ```
 
 Or run the WASM version with Node 20 or newer, without installing anything:
@@ -126,7 +126,7 @@ and interface.
 
 - 64 small networks in `fixtures/` were worked out by hand from the documentation of the protocols and tools. All of them get the expected answer.
 - A second, simple program in `crates/net-verify/tests/oracle.rs` sends single packets through random networks with filters, NAT and routes.
-  In 20,000 networks and about 2.4 million packets, it and the packet sets never disagreed. (`ORACLE_ROUNDS=20000 cargo test --release -p net-verify`)
+  In 20,000 networks and about 2.4 million packets, it and the packet sets never disagreed. (`ORACLE_ROUNDS=20000 cargo test --release -p netoracle-verify`)
 - The program, the WASM and the npm package give the same answers on all fixtures and examples.
 
 It has not been compared with real routers, with a running `iptables` or with Batfish. Both the checker and the simple program could share a wrong idea of

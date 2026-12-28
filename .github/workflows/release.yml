@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - name: The tag must be the version in Cargo.toml
+        run: '[ "v$(cargo pkgid | sed "s/.*[#@]//")" = "$GITHUB_REF_NAME" ]'
       - run: cargo build --release --locked -p netoracle --target ${{ matrix.target }}
       - run: bash tests/size.sh target/${{ matrix.target }}/release 2500000
       - run: target/${{ matrix.target }}/release/netoracle eval --strict examples/office.net
@@ -43,3 +45,18 @@ jobs:
         run: |
           (cd npm && npm pack) && mv npm/netoracle-*.tgz netoracle-npm.tgz
           gh release upload "$GITHUB_REF_NAME" netoracle-npm.tgz --clobber
+  # crates.io knows this workflow (trusted publishing), so there is no token to keep.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - run: cargo publish --workspace --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

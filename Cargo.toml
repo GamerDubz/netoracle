@@ -1,5 +1,39 @@
+[package]
+name = "netoracle"
+description = "Checks routing, firewall and cloud network configurations without running them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+keywords = ["network", "firewall", "iptables", "kubernetes", "mcp"]
+categories = ["command-line-utilities"]
+# The program is in crates/net-cli/src. Its package is up here so that it can hold the page in web/.
+include = ["/crates/net-cli/src", "/web/index.html", "/web/worker.js", "/web/netoracle.js", "/web/netoracle_bg.wasm.gz", "/LICENSE"]
+autobins = false
+autotests = false
+autoexamples = false
+
+[[bin]]
+name = "netoracle"
+path = "crates/net-cli/src/main.rs"
+
+[features]
+default = ["png"]
+png = ["net-render/png"]
+
+[dependencies]
+net-core.workspace = true
+net-parse.workspace = true
+net-verify.workspace = true
+net-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+pico-args = "0.5"
+
 [workspace]
-members = ["crates/*"]
+members = ["crates/net-core", "crates/net-parse", "crates/net-verify", "crates/net-render", "crates/net-wasm"]
+default-members = [".", "crates/net-core", "crates/net-parse", "crates/net-verify", "crates/net-render", "crates/net-wasm"]
 resolver = "3"
 
 [workspace.package]
@@ -7,12 +41,13 @@ version = "1.0.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.90"
+repository = "https://github.com/GamerDubz/netoracle"
 
 [workspace.dependencies]
-net-core = { path = "crates/net-core" }
-net-parse = { path = "crates/net-parse" }
-net-verify = { path = "crates/net-verify" }
-net-render = { path = "crates/net-render", default-features = false }
+net-core = { package = "netoracle-core", version = "=1.0.0", path = "crates/net-core" }
+net-parse = { package = "netoracle-parse", version = "=1.0.0", path = "crates/net-parse" }
+net-verify = { package = "netoracle-verify", version = "=1.0.0", path = "crates/net-verify" }
+net-render = { package = "netoracle-render", version = "=1.0.0", path = "crates/net-render", default-features = false }
 ipnet = "2.12"
 prefix-trie = "0.10.2"
 relib-bdd = "0.14.1"
