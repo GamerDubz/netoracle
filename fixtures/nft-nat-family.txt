@@ -1,0 +1,26 @@
+A target of one family leaves packets of the other alone.
+-- net.net --
+cloud inet eth0=203.0.113.1/24,2001:db8::1/64
+router fw wan=203.0.113.2/24,2001:db8::2/64 srv=10.0.2.1/24,2001:db8:2::1/64
+host web 10.0.2.10/24 gw 10.0.2.1
+host web6 2001:db8:2::10/64 gw 2001:db8:2::1
+inet | route 10.0.2.0/24 via 203.0.113.2
+     | route 2001:db8:2::/64 via 2001:db8::2
+fw | route default via 203.0.113.1
+   | route ::/0 via 2001:db8::1
+   | nft rules.nft
+-- rules.nft --
+table inet t {
+  chain pre {
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname "wan" udp dport 53 dnat ip6 to 2001:db8:2::10
+  }
+  chain input { type filter hook input priority filter; policy drop; }
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    udp dport 53 accept
+  }
+}
+-- want --
+trace udp 198.51.100.7 10.0.2.10 53 = accepted by web
+trace udp 2001:db8:f::7 2001:db8::2 53 = accepted by web6

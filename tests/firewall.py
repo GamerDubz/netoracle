@@ -143,7 +143,7 @@ def checksum(b):
 def packets(r, v6, n):
     """(interface it comes in by, protocol, source, destination, source port, destination port)"""
     own = [IFS[i][v6].split('/')[0] for i in IFS]
-    out = set()
+    out, talked = set(), set()
     while len(out) < n:
         far = r.random() < .5
         i, src = ('wan', r.choice(FAR[v6])) if far else r.choice(NEAR[v6])
@@ -151,6 +151,11 @@ def packets(r, v6, n):
         # Two addresses of one subnet talk without the firewall.
         if any(j == i and a == dst for j, a in NEAR[v6]): continue
         p = r.choice(['tcp', 'tcp', 'udp', 'udp', 'icmp6' if v6 else 'icmp', '253'])
+        if p == '253':
+            # Without ports Linux takes a packet for the answer to an earlier one between the same two, also behind a translation.
+            pair = {src, dst} & set(FAR[v6]) or {frozenset((src, dst))}
+            if pair & talked: continue
+            talked |= pair
         if p in ('tcp', 'udp'): out.add((i, p, src, dst, r.randint(1024, 65535), r.choice(PORTS + [1, 9999])))
         else: out.add((i, p, src, dst, 0, [8, 128][v6] if p != '253' else 0))
     return sorted(out)
@@ -330,7 +335,7 @@ def main():
     a.add_argument('--kinds', default='nft,iptables,ip6tables,legacy'); a.add_argument('--dry', action='store_true')
     a = a.parse_args()
     exe, kernel = os.path.abspath(a.exe), None if a.dry else Kernel()
-    bad = total = 0
+    bad = total = shown = 0
     try:
         with tempfile.TemporaryDirectory() as dir:
             for kind in a.kinds.split(','):
@@ -352,13 +357,14 @@ def main():
                         real = kernel.send(l)
                     else: rules, real = text, [None] * len(l)
                     said = [says(t) for t in ask(exe, dir, kind, rules, l)]
+                    before = bad
                     for p, x, y in zip(l, real, said):
                         total += 1
                         count['stopped' if x is None else 'to the firewall' if x == ('fw',) else 'through'] += 1
                         count['translated'] += x is not None and len(x) == 4 and (x[1], x[2]) != (p[2], p[3])
                         if kernel and not any(fits(x, s) for s in y):
                             bad += 1
-                            if bad <= 8: print(f'\n{kind}, round {n}: {p}\n  Linux:     {x}\n  netoracle: {y}\n{rules}')
+                            if bad == before + 1 and shown < 12: shown += 1; print(f'\n{kind}, round {n}: {p}\n  Linux:     {x}\n  netoracle: {y}\n{rules}')
                 print(f'{kind}: {a.rounds - skipped} sets of rules, {count}' + (f', {skipped} not taken by the kernel: {str(last).splitlines()[0]}' if skipped else ''))
                 if kernel and min(count.values()) == 0: sys.exit('some kind of result never came up, so this proves nothing')
     finally:

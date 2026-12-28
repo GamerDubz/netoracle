@@ -330,7 +330,15 @@ impl<'a> Engine<'a> {
                 break;
             }
             let Some((s, guess)) = self.rule_set((c, i), look) else { continue };
-            let hit = self.sp.and(rem, s);
+            let mut hit = self.sp.and(rem, s);
+            // An IPv6 target does nothing to an IPv4 packet: it goes on to the next rule.
+            if let Action::Dnat(to, _) | Action::Snat(to, _) = &rule.action
+                && let Some(first) = to.first()
+                && to.iter().all(|n| n.addr().is_ipv6() == first.addr().is_ipv6())
+            {
+                let mine = self.sp.family(first.addr().is_ipv6());
+                hit = self.sp.and(hit, mine);
+            }
             if self.sp.is_none(hit) {
                 continue;
             }
