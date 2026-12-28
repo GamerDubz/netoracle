@@ -160,10 +160,11 @@ def build(p, k):
     _, proto, src, dst, sp, dp = p
     v6 = ':' in src
     a, b = ipaddress.ip_address(src).packed, ipaddress.ip_address(dst).packed
-    data = MARK + struct.pack('!H', k) + b'\0' * k
+    # The headers differ in length; the filling makes up for it.
+    data = MARK + struct.pack('!H', k) + b'\0' * (k + {'tcp': 0, '253': 20}.get(proto, 12))
     num = {'tcp': 6, 'udp': 17, 'icmp': 1, 'icmp6': 58, '253': 253}[proto]
     head = {'tcp': struct.pack('!HHIIBBHHH', sp, dp, 1000 + k, 0, 0x50, 2, 64240, 0, 0), 'udp': struct.pack('!HHHH', sp, dp, 8 + len(data), 0),
-            '253': b''}.get(proto, struct.pack('!BBHHH', dp, 0, 0, 7, k))
+            '253': b''}.get(proto, struct.pack('!BBHHH', dp & 255, 0, 0, 7, k))
     body = head + data
     if proto != '253':
         pseudo = b'' if proto == 'icmp' else a + b + (struct.pack('!II', len(body), num) if v6 else struct.pack('!BBH', 0, num, len(body)))
