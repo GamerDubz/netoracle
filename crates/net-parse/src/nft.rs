@@ -363,6 +363,12 @@ fn port_name(s: &str) -> Option<(u16, u16)> {
     })
 }
 
+/// Packets of `ip` or `ip6`.
+fn family(name: &str) -> Cond {
+    let all = if name == "ip6" { IpNet::V6(Default::default()) } else { IpNet::V4(Default::default()) };
+    Cond::Src(vec![all], false)
+}
+
 /// Makes a condition out of a field and its values. `None` when the field is not one we model.
 fn cond(field: &[&str], v: &[String], neg: bool) -> Result<Option<Cond>, String> {
     let nets = || -> Result<Vec<IpNet>, String> {
@@ -450,6 +456,21 @@ fn rule(p: &mut P, table: &str) -> Res<Vec<(Vec<Cond>, Action)>> {
     }
     while !matches!(p.peek(), "\n" | "" | "}" | ";") {
         let w = p.next();
+        if w == "reject" && p.peek() == "with" {
+            p.next();
+            // An answer of one family, or of TCP, is only given to packets of that kind; to others the rule does not apply.
+            match p.peek() {
+                "icmp" => conds.push(family("ip")),
+                "icmpv6" => conds.push(family("ip6")),
+                "tcp" => conds.push(Cond::Proto(vec![TCP], false)),
+                _ => {}
+            }
+            while !matches!(p.peek(), "\n" | "" | "}" | ";" | "comment") {
+                p.next();
+            }
+            action = Action::Reject;
+            continue;
+        }
         if let Some(a) = verdict(p, &w) {
             action = a;
             continue;
@@ -556,6 +577,10 @@ fn rule(p: &mut P, table: &str) -> Res<Vec<(Vec<Cond>, Action)>> {
                     _ => None,
                 };
                 conds.extend(implied.map(|x| Cond::Proto(vec![x], false)));
+                // So does `ip6 saddr` imply IPv6. An address that must match says so itself.
+                if matches!(f[0], "ip" | "ip6") && (neg || !matches!(f[1], "saddr" | "daddr")) {
+                    conds.push(family(f[0]));
+                }
                 if p.peek() == "vmap" {
                     p.next();
                     if p.peek() != "{" {

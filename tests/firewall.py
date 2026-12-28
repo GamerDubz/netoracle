@@ -107,10 +107,12 @@ def nft(r):
         if chain == 'forward' and r.random() < .2: o.append(f'oifname {r.choice(list(IFS))}')
         a, b = sorted(r.sample(PORTS, 2))
         o.append(r.choice(['', '', f'tcp dport {no()}{a}', f'udp dport {a}-{b}', f'tcp dport {{ {a}, {b} }}', f'udp dport @open', f'meta l4proto {{ tcp, udp }} th dport {a}',
-                           f'meta l4proto {r.choice(["tcp", "udp"])}', ['icmp', 'icmpv6'][v] + ' type echo-request', 'udp sport 1024-40000']))
+                           f'meta l4proto {r.choice(["tcp", "udp"])}', ['icmp', 'icmpv6'][v] + ' type echo-request', 'udp sport 1024-40000', 'ip6 nexthdr tcp' if v else 'ip protocol tcp', 'meta l4proto != tcp']))
         if r.random() < .2: o.append('ct state ' + r.choice(['new', 'established,related', 'invalid', '{ established, new }']))
         if r.random() < .1: o.append('fib daddr type local')
         t = r.choice(targets)
+        if t == 'reject' and r.random() < .5:
+            t += r.choice([f' with {["icmp", "icmpv6"][v]} type port-unreachable', ' with icmpx type port-unreachable', ' with tcp reset'])
         if t == 'vmap': return f'tcp dport vmap {{ {a} : accept, {b} : drop }}'
         return ' '.join(x for x in o + [r.choice(['', '', 'counter']), t] if x)
 
@@ -254,7 +256,7 @@ class Kernel:
             out = sh(tool + '-save', ns=FW)
         # Behind every other chain: what comes here is accepted. Each packet of a round has its own length.
         watch = 'table inet watch {\n' + ''.join(f'set s{n} {{ typeof {ip} length; flags dynamic; size 65535; }}\n' for n, ip in ((4, 'ip'), (6, 'ip6')))
-        sh('nft', '-f', '-', text=watch + 'chain c { type filter hook input priority 1000; policy accept; add @s4 { ip length }\n add @s6 { ip6 length }\n }\n}\n', ns=FW)
+        sh('nft', '-f', '-', text=watch + 'chain c { type filter hook input priority 1000; policy accept; icmpv6 type != echo-request accept\n add @s4 { ip length }\n add @s6 { ip6 length }\n }\n}\n', ns=FW)
         sh('conntrack', '-F', ns=FW)
         return out
 
