@@ -20,10 +20,11 @@ NETS = [['10.0.1.0/24', '10.0.2.0/24', '10.0.0.0/8', '10.0.1.48/29', '10.0.2.10/
         ['2001:db8:1::/64', '2001:db8:2::/64', '2001:db8::/32', '2001:db8:2::10/128', '2001:db8:2::20/128', '2001:db8:f::/64', '2001:db8:f::7/128', '2001:db8::2/128', '2606:4700::/32']]
 PORTS = [22, 53, 80, 443, 5432, 8443]
 MARK = b'netorcl!'
-TOPOLOGY = f"""cloud inet 203.0.113.1/24
+TOPOLOGY = f"""cloud inet eth0=203.0.113.1/24,2001:db8::1/64
 router fw {' '.join(f'{n}={a},{b}' for n, (a, b) in IFS.items())}
 {chr(10).join(f'host {n} {a}/24 gw {IFS[i][0][:-3]}' + chr(10) + f'host {n}6 {b}/64 gw {IFS[i][1][:-3]}' for n, (i, a, b) in HOSTS.items())}
-cloud inet6 2001:db8::1/64
+inet | route 10.0.0.0/16 via 203.0.113.2
+     | route 2001:db8::/33 via 2001:db8::2
 fw | route default via 203.0.113.1
    | route ::/0 via 2001:db8::1
 """
