@@ -1,12 +1,8 @@
 {
   "mcpServers": {
     "netoracle": {
-      "command": "npx",
+      "command": "netoracle",
       "args": [
-        "-y",
-        "-p",
-        "https://github.com/GamerDubz/netoracle/releases/download/v1.1.0/netoracle-npm.tgz",
-        "netoracle",
         "mcp"
       ]
     }

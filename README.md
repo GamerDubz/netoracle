@@ -35,7 +35,7 @@ npx -p https://github.com/GamerDubz/netoracle/releases/latest/download/netoracle
 
 ### As a plugin for Claude Code or Codex
 
-The plugin has the MCP server and the skills that tell an agent how to work with it. It runs the npm package from the releases, so it needs Node 20 or newer and nothing else.
+The plugin has the MCP server and the skills that tell an agent how to work with it. It needs the program: `netoracle` must be on the PATH, as `cargo install netoracle` puts it.
 
 ```
 claude plugin marketplace add GamerDubz/netoracle
