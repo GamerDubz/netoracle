@@ -147,6 +147,7 @@ and interface.
 - The program, the WASM and the npm package give the same answers on all fixtures and examples.
 - Both of these could share a wrong idea of what a rule means, so CI also asks Linux: `tests/firewall.py` loads random rules into the kernel with `nft`, `iptables`,
   `ip6tables` and the older `iptables-legacy`, sends real packets through it, and compares where each one comes out and how it was translated.
+  Its first complete run found two mistakes that both solvers shared, in nftables rules about IPv4 and IPv6 in one table. They are corrected, and 69,360 packets then gave no difference.
 
 It has not been compared with real routers, with Kubernetes network plugins, with AWS or with Batfish. The kernel test covers the first packet of a connection, not the replies. If it is wrong about one of your configurations, please [send it](CONTRIBUTING.md).
 
